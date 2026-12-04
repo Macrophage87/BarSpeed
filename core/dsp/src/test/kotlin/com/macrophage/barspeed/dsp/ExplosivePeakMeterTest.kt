@@ -142,6 +142,62 @@ class ExplosivePeakMeterTest {
         meter.onRebuild()
         assertEquals(listOf<ExplosivePeak?>(null), meter.figures, "the tap's empty bar only")
         assertNull(meter.average, "no figure left to average")
+        meter.pull(0, accel = 5.0, fromS = 2.0, untilS = 3.5)
+        meter.onCall(1, atMs = 3_300L)
+        assertEquals(2, meter.figures.size, "the rebuilt counter's first call is a new bar after the tap")
+        assertNear(1.0, meter.figures[1]?.velocityMps, "the pull after the rebuild")
+    }
+
+    /** A run an earlier rep took is not taken again, though it is faster and inside the lookback. */
+    @Test
+    fun `a second call close behind the first gets its own run`() {
+        val meter = ExplosivePeakMeter(direction, massKg = 50.0)
+        meter.pull(0, accel = 10.0, untilS = 1.3)
+        meter.onCall(1, atMs = 1_300L)
+        meter.pull(0, accel = 5.0, fromS = 1.3, untilS = 2.8)
+        meter.onCall(2, atMs = 2_600L)
+        assertNear(2.0, meter.figures[0]?.velocityMps, "the first pull")
+        assertNear(1.0, meter.figures[1]?.velocityMps, "the second pull, not the first again")
+    }
+
+    @Test
+    fun `a run that ended more than the lookback before the call is not the rep's`() {
+        val meter = ExplosivePeakMeter(direction, massKg = 50.0)
+        meter.pull(0, accel = 10.0)
+        meter.pull(0, accel = 5.0, fromS = 1.5, untilS = 3.0)
+        meter.onCall(1, atMs = 2_800L)
+        assertNear(1.0, meter.figures.single()?.velocityMps, "the pull 0.1 s before the call, not the one 1.6 s before")
+    }
+
+    /** The other unit's run counts when it closes up to [ExplosivePeakMeter.SLACK_MS] after the call. */
+    @Test
+    fun `the other unit's run is the rep's within the slack after the call and not past it`() {
+        fun unitsWithOtherFrom(fromS: Double): Int {
+            val meter = ExplosivePeakMeter(direction, massKg = 50.0)
+            meter.pull(0, accel = 10.0)
+            meter.pull(1, accel = 10.0, fromS = fromS)
+            meter.onCall(1, atMs = 1_200L)
+            return assertNotNull(meter.figures.single()).units
+        }
+        assertEquals(2, unitsWithOtherFrom(0.1), "closed 100 ms after the call")
+        assertEquals(1, unitsWithOtherFrom(0.2), "closed 200 ms after the call")
+    }
+
+    /** [ExplosivePeakMeter.feed]'s answer is what tells the screen a figure may have filled in. */
+    @Test
+    fun `feed says a figure may have changed only when a kept run closes while reps exist`() {
+        val meter = ExplosivePeakMeter(direction, massKg = 50.0)
+        fun frames(fromN: Int, vararg segments: Pair<Int, Double>): List<Boolean> {
+            var n = fromN
+            return segments.flatMap { (count, accel) ->
+                List(count) { meter.feedFrame(0, n * 10L, n / 100.0, accel).also { n++ } }
+            }
+        }
+        assertEquals(false, frames(0, 100 to 0.0, 20 to 10.0, 10 to -G).any { it }, "no rep yet")
+        meter.onCall(1, atMs = 1_200L)
+        val kept = frames(130, 20 to 10.0, 10 to -G)
+        assertEquals(listOf(20), kept.withIndex().filter { it.value }.map { it.index }, "the closing frame only")
+        assertEquals(false, frames(160, 10 to 0.5, 10 to -G).any { it }, "a 0.05 m/s run is jitter and not kept")
     }
 
     /** The record keeps each rep's place in the count, so a tap leaves a gap rather than renumbering. */
@@ -174,11 +230,11 @@ class ExplosivePeakMeterTest {
     @Test
     fun `the in-set lines say the spread, or that one sensor saw the rep`() {
         val both = ExplosivePeak(2.36, 4.2, 1145.4, 3.6, units = 2)
-        assertEquals("±4% · 2.36 m/s ±4%", ExplosivePeakText.repLine(both))
+        assertEquals("W ±4% · 2.36 m/s ±4%", ExplosivePeakText.repLine(both))
         val one = ExplosivePeak(1.2, null, 885.0, null, units = 1)
         assertEquals("one sensor · 1.20 m/s", ExplosivePeakText.repLine(one))
         val noMass = ExplosivePeak(2.0, 6.0, null, null, units = 2)
-        assertEquals("±6%", ExplosivePeakText.repLine(noMass))
+        assertEquals("m/s ±6%", ExplosivePeakText.repLine(noMass))
         assertEquals("Avg of 3: 1145 W ±4% · 2.36 m/s ±4%", ExplosivePeakText.averageLine(both, 3))
         assertEquals("Avg of 2: 2.00 m/s ±6%", ExplosivePeakText.averageLine(noMass, 2))
     }

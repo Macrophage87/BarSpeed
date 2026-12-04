@@ -69,7 +69,11 @@ data class LivePeak(
  * clean pulls, replayed: it changed most reps by under 0.1 m/s, raised the
  * units' disagreement on set 5 rep 1 from 3 % to 28 %, and moved one
  * single-unit rep (set 4 rep 2) from 1.12 to 2.29 m/s. No reference device
- * says which is right, so it was not taken. PEAK POWER is the
+ * says which is right, so it was not taken. A pull that does not start from
+ * rest -- touch-and-go, or a bar re-pulled on its way down -- is the opposite
+ * case: arresting the descent is positive drive-frame acceleration and opens
+ * the same run the drive continues, so the figure adds the speed the bar was
+ * lowered at and OVER-states. Nothing here measures how often. PEAK POWER is the
  * maximum over the same run of `m * (g + a) * v` -- the force on the bar times
  * its speed -- with `m` the set's bar load. This is bar power: the lifter's own
  * body mass is not in it, and on a bodyweight lift the caller passes no mass.
@@ -99,6 +103,11 @@ class ExplosivePeakMeter(
     private val massKg: Double?,
     config: DspConfig = DspConfig(),
 ) {
+    private val gravity = config.gravityMps2
+
+    /** Whether there is a bar mass to compute power from; false on a bodyweight lift. */
+    val measuresPower: Boolean = massKg != null && massKg > 0.0
+
     private val driveSign = direction.sensorToLifter * direction.concentricSign
     private val units = List(UNIT_COUNT) { UnitMeter(StreamingSetTracker.forLift(direction, config)) }
 
@@ -118,6 +127,8 @@ class ExplosivePeakMeter(
      * The mean over the reps that have a figure, each field over the reps
      * carrying it, or null with none. The spreads are the reps' own spreads
      * averaged, not a spread of the reps against each other.
+     * [ExplosivePeak.units] here is the most units any averaged rep had; no
+     * reader uses it.
      */
     val average: ExplosivePeak?
         get() {
@@ -213,7 +224,7 @@ class ExplosivePeakMeter(
             if (a > 0.0) {
                 v += a * dt
                 peakMps = maxOf(peakMps, v)
-                peakW = maxOf(peakW, (massKg ?: 0.0) * (G + a) * v)
+                peakW = maxOf(peakW, (massKg ?: 0.0) * (gravity + a) * v)
                 return false
             }
             if (v <= 0.0) return false
@@ -241,7 +252,6 @@ class ExplosivePeakMeter(
 
         private const val UNIT_COUNT = 2
         private const val RUN_RING = 256
-        private const val G = 9.80665
 
         private fun spread(values: List<Double>): Double? {
             if (values.size < 2) return null
@@ -259,17 +269,21 @@ class ExplosivePeakMeter(
 object ExplosivePeakText {
     /**
      * The line under the headline. With a power figure the headline is the
-     * power, so this is its spread and the velocity with its own; without one
-     * the headline is the velocity and this is its spread alone. "one sensor"
-     * where only one unit saw the rep.
+     * power, so this is its spread, labelled `W`, and the velocity with its
+     * own; without one the headline is the velocity and this is its spread
+     * alone, labelled `m/s`. "one sensor" in place of a spread where only one
+     * unit saw the rep.
      */
     fun repLine(peak: ExplosivePeak): String {
         val velocity = "${mps(peak.velocityMps)} m/s${pct(peak.velocitySpreadPct)}"
         return when {
-            peak.powerW != null -> "${spreadOrOne(peak.powerSpreadPct)} · $velocity"
-            else -> spreadOrOne(peak.velocitySpreadPct)
+            peak.powerW != null -> "${labelled("W", peak.powerSpreadPct)} · $velocity"
+            else -> labelled("m/s", peak.velocitySpreadPct)
         }
     }
+
+    private fun labelled(unit: String, spread: Double?) =
+        spread?.let { "$unit ${String.format(Locale.US, "±%.0f%%", it)}" } ?: "one sensor"
 
     /** The average over [reps] reps: power first where there is one. */
     fun averageLine(average: ExplosivePeak, reps: Int): String {
@@ -296,6 +310,4 @@ object ExplosivePeakText {
     }
 
     private const val SPOKEN_STEP_W = 10L
-
-    private fun spreadOrOne(spread: Double?) = spread?.let { String.format(Locale.US, "±%.0f%%", it) } ?: "one sensor"
 }

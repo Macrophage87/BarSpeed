@@ -1867,8 +1867,10 @@ private fun journaledWorkStart(
 }
 
 /**
- * The bar's mass for live peak power: the set's recorded load, as its row will
- * store it, or null on a bodyweight lift -- whose load is what was ADDED, not
+ * The bar's mass for live peak power: the set's load as `endSet` records it,
+ * read here at START -- a load corrected on the rest screen afterwards (#205)
+ * moves the row and not this figure, as it does not move repMetrics' power --
+ * or null on a bodyweight lift -- whose load is what was ADDED, not
  * what moved -- and where no load is known.
  */
 private fun barMassKgOf(s: RecordState, exercise: ExerciseDef): Double? {
@@ -3874,7 +3876,9 @@ data class RecordState(
      * records comes from the batch detector's rule instead"* -- because since
      * issue #301 a sensor-counted set is counted by a detector that shares no
      * rule with the batch detector and reads no velocity estimate:
-     * `DriveImpulseCounter` from #301, `CycleRepCounter` since #305.
+     * `DriveImpulseCounter` from #301, `CycleRepCounter` since #305, and from
+     * v0.2.3 `LockoutRepCounter` on a squat and `DriveImpulseCounter` again on
+     * an explosive pull.
      *
      * 0 before the first call, which is the honest figure there: no drive has
      * been resolved yet.
@@ -3939,6 +3943,12 @@ data class RecordState(
     val explosivePeaks: List<ExplosivePeak?>? = null,
     /** The mean over [explosivePeaks]' reps that have a figure, or null. */
     val explosivePeakAverage: ExplosivePeak? = null,
+    /**
+     * True on an explosive pull whose meter has a bar mass, so the headline
+     * reads PEAK POWER in W from the START, and on a rep with no figure, rather
+     * than switching unit with whatever the last rep happened to carry.
+     */
+    val explosivePowerExpected: Boolean = false,
     /**
      * What this set has said about its bar sensors going quiet, and whether
      * they are quiet now -- [SensorLossWatch.lost] draws the in-set banner
@@ -4727,6 +4737,10 @@ private class SensorRepCounter {
     /** [meter]'s mean over the reps with a figure. */
     val peakAverage: ExplosivePeak?
         get() = meter?.average
+
+    /** Whether this set's meter has a bar mass and so will show power. */
+    val measuresPower: Boolean
+        get() = meter?.measuresPower == true
 
     /** [meter]'s figures for the set's record, or null with no meter. */
     val recordedPeaks: List<LivePeak>?
@@ -5525,6 +5539,7 @@ class RecordViewModel(app: Application) : AndroidViewModel(app) {
         // lead-in renders as a set already under way.
         stateFlow.value =
             inSetState(s, manualSet, guidedSet, sensorCounted, leadInRunning = timedStartWord != null || guidedSet)
+                .copy(explosivePowerExpected = sensorCounter.measuresPower)
         // Voice F7: an unguided set answers the START tap; spoken, never recorded.
         UnguidedSetCall.atStart(prepCase, s.currentIsTimed, s.audioCues)?.let { speakOnly(it) }
         if (timedStartWord != null) {

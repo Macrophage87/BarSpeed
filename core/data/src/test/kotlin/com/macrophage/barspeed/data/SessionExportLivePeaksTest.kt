@@ -122,7 +122,7 @@ class SessionExportLivePeaksTest {
     }
 
     private val peaks = listOf(
-        LivePeak(1, 2.36049, 4.2149, 1145.4449, 3.6449, units = 2),
+        LivePeak(1, 2.36449, 4.2149, 1145.4449, 3.6449, units = 2),
         // Rep 2 was a `+1 REP` tap: no figure, no entry, and rep 3 keeps its place.
         LivePeak(3, 1.2, null, 885.0, null, units = 1),
     )
@@ -138,7 +138,7 @@ class SessionExportLivePeaksTest {
         val reps = set.getValue("livePeaks").jsonArray.map { it.jsonObject }
         assertEquals(listOf(1, 3), reps.map { it.getValue("rep").jsonPrimitive.int }, "rep places")
         val first = reps[0]
-        assertEquals("2.36", first.getValue("peakVel_mps").jsonPrimitive.content, "velocity to three decimals")
+        assertEquals("2.364", first.getValue("peakVel_mps").jsonPrimitive.content, "velocity to three decimals")
         assertEquals("4.2", first.getValue("peakVelSpread_pct").jsonPrimitive.content, "velocity spread")
         assertEquals("1145.4", first.getValue("peakPower_w").jsonPrimitive.content, "power to one decimal")
         assertEquals("3.6", first.getValue("peakPowerSpread_pct").jsonPrimitive.content, "power spread")

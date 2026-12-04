@@ -3308,9 +3308,10 @@ data class SessionExport(
          *
          * 1.28 (squat lockout count) MINTS NO KEY: from v0.2.3 a squat the
          * sensor counts is counted live by `LockoutRepCounter`, called at
-         * lockout, an explosive pull (an explosive lift that starts with
-         * its concentric) by `DriveImpulseCounter`, called at the brake
-         * straight after the pull, and every other sensor-counted lift by
+         * lockout, an explosive pull (an explosive free-weight lift that
+         * starts with its concentric, not one declared on a cable stack,
+         * through a pulley or horizontal) by `DriveImpulseCounter`, called at
+         * the brake straight after the pull, and every other sensor-counted lift by
          * the full-cycle detector as before -- on the owner's 2026-12-04
          * clean pulls the full-cycle detector read each pull's float as a
          * dropped pull and called nothing; the descriptions of `repsSource`, `liveReps`

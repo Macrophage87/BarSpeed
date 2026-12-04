@@ -3065,22 +3065,27 @@ private fun ExplosiveSetStage(state: RecordState, viewModel: RecordViewModel, sl
         ProgressRing(progress = repProgress) {
             Column(horizontalAlignment = Alignment.CenterHorizontally) {
                 val power = lastPull?.powerW
+                // The unit is the set's, not the last rep's: a loaded pull reads
+                // in W from its start, and a rep with no figure is a dash in W.
+                val inWatts = state.explosivePowerExpected
                 Text(
-                    if (power != null) "PEAK POWER" else "PEAK",
+                    if (inWatts) "PEAK POWER" else "PEAK",
                     style = MaterialTheme.typography.labelMedium,
                     color = BarColors.Sub,
                     letterSpacing = 2.sp,
                 )
                 Row(verticalAlignment = Alignment.Bottom) {
                     Text(
-                        power?.let { String.format(Locale.US, "%.0f", it) }
-                            ?: peaks.lastOrNull()?.let { String.format(Locale.US, "%.2f", it) }
-                            ?: "—",
+                        if (inWatts) {
+                            power?.let { String.format(Locale.US, "%.0f", it) } ?: "—"
+                        } else {
+                            peaks.lastOrNull()?.let { String.format(Locale.US, "%.2f", it) } ?: "—"
+                        },
                         style = MaterialTheme.typography.displayLarge,
                         color = BarColors.Volt,
                     )
                     Text(
-                        if (power != null) " W" else " m/s",
+                        if (inWatts) " W" else " m/s",
                         style = MaterialTheme.typography.titleMedium,
                         color = BarColors.Sub,
                         modifier = Modifier.padding(bottom = 10.dp),

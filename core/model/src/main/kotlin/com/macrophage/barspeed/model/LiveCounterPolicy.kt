@@ -142,8 +142,9 @@ object LiveCounterPolicy {
      * `duration_s` on a set and forbids a tempo only on the timed one. So a leg
      * curl, a pulldown or a single-leg press whose sets say `reps: 10` with no
      * tempo, recorded with an IMU connected, is [RepCounter.SENSOR] and counts
-     * on the full-cycle rule TODAY -- and so does an EXPLOSIVE lift, with a
-     * tempo or without one. This row does not have to widen for that to happen.
+     * on the full-cycle rule TODAY -- and so does an EXPLOSIVE lift that is
+     * not an explosive pull ([explosivePull], below), with a tempo or without
+     * one; an explosive pull counts on [LiveCounter.DRIVE_IMPULSE]. This row does not have to widen for that to happen.
      *
      * What holds the corpus's machine captures away from this counter is their
      * TEMPO and nothing structural: every stack or machine capture the candidate
