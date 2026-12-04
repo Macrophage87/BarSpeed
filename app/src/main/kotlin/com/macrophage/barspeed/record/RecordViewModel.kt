@@ -21,6 +21,8 @@ import com.macrophage.barspeed.dsp.HoldRelease
 import com.macrophage.barspeed.dsp.LiftDirection
 import com.macrophage.barspeed.dsp.LiveRepCounter
 import com.macrophage.barspeed.dsp.LiveRepCounters
+import com.macrophage.barspeed.dsp.ExplosivePeak
+import com.macrophage.barspeed.dsp.ExplosivePeakMeter
 import com.macrophage.barspeed.dsp.LiveRepFigures
 import com.macrophage.barspeed.dsp.LiveSetState
 import com.macrophage.barspeed.dsp.RepCall
@@ -1872,6 +1874,25 @@ private fun journaledWorkStart(
  * off the slot with the expressions `endSet` writes the row's own with (#100
  * review round 1), so a recovered set carries what its own write would have.
  */
+/**
+ * The bar's mass for live peak power: the set's recorded load, as its row will
+ * store it, or null on a bodyweight lift -- whose load is what was ADDED, not
+ * what moved -- and where no load is known.
+ */
+private fun barMassKgOf(s: RecordState, exercise: ExerciseDef): Double? {
+    if (exercise.bodyweight) return null
+    val slot = s.currentSlot
+    return SetLoadPolicy.recordedLoad(
+        adHoc = s.adHoc,
+        plannedAddedKg = slot?.loadKg,
+        typedAddedKg = s.weightUnit.parseToKg(s.loadInput),
+        statedAddedKg = s.statedLoadKg,
+        bodyweight = false,
+        bodyWeightKg = s.bodyWeightKg,
+        declaredPlannedAddedKg = slot?.plannedLoadKg,
+    ).loadKg.takeIf { it > 0.0 }
+}
+
 private fun journalFactsOf(
     s: RecordState,
     exercise: ExerciseDef,
@@ -2743,6 +2764,8 @@ private fun inSetState(
     sensorCounted = sensorCounted,
     sensorReps = 0,
     sensorRepFigures = emptyList(),
+    explosivePeaks = null,
+    explosivePeakAverage = null,
     // Cleared with the count it qualifies. A set that gave up its count must
     // not start the NEXT one with a blank ring (#280).
     liveCountWithheld = false,
@@ -3898,6 +3921,15 @@ data class RecordState(
      */
     val sensorRepFigures: List<RepFigure?> = emptyList(),
     /**
+     * An explosive pull's live peak velocity and power per rep, the mean of
+     * both units with their spread (`ExplosivePeakMeter`), one entry per rep
+     * [sensorReps] stands at. NULL on every other set -- no meter runs there,
+     * which is not the same as a rep with no figure.
+     */
+    val explosivePeaks: List<ExplosivePeak?>? = null,
+    /** The mean over [explosivePeaks]' reps that have a figure, or null. */
+    val explosivePeakAverage: ExplosivePeak? = null,
+    /**
      * What this set has said about its bar sensors going quiet, and whether
      * they are quiet now -- [SensorLossWatch.lost] draws the in-set banner
      * (UX review 2026-11-06, BLE F1). Cleared only at the start of a set.
@@ -4664,12 +4696,30 @@ private class SensorRepCounter {
      * tracker beside this was built from, so a counter that does get built reads
      * the same lift; on a set nothing counts it is simply unused.
      */
-    fun begin(setCounter: RepCounter, direction: LiftDirection) {
+    fun begin(setCounter: RepCounter, direction: LiftDirection, barMassKg: Double?) {
         counter = LiveRepCounters.forCounted(setCounter, direction)
         called = 0
         correctionDelta = 0
         bars.clear()
+        meter = if (counter != null && direction.explosivePull) ExplosivePeakMeter(direction, barMassKg) else null
     }
+
+    /**
+     * Live peak velocity and power per rep on an explosive pull the sensor
+     * counts, from both units (owner, 2026-12-04); null on every other set.
+     */
+    private var meter: ExplosivePeakMeter? = null
+
+    /** [meter]'s figures, one per rep [shown] stands at, or null with no meter. */
+    val peaks: List<ExplosivePeak?>?
+        get() = meter?.figures
+
+    /** [meter]'s mean over the reps with a figure. */
+    val peakAverage: ExplosivePeak?
+        get() = meter?.average
+
+    /** One frame of unit [unit] (0 armed, 1 the other) to [meter]; true when a figure may have changed. */
+    fun feedPeaks(unit: Int, sample: ImuSample): Boolean = meter?.feed(unit, sample) == true
 
     /**
      * Rebuild the detector for a new geometry mid-set, and report the count the
@@ -4695,6 +4745,7 @@ private class SensorRepCounter {
         counter = LiveRepCounters.forCounted(setCounter, direction)
         called = 0
         bars.onRebuild()
+        meter?.onRebuild()
         return shown()
     }
 
@@ -4708,6 +4759,7 @@ private class SensorRepCounter {
         if (call !is RepCall.Speak) return null
         called = call.count
         bars.onCall(call, tracker.recentDriveRuns)
+        meter?.onCall(call.count, call.atTimestampMs)
         return shown()
     }
 
@@ -4715,6 +4767,7 @@ private class SensorRepCounter {
     fun correct(): Int {
         correctionDelta += 1
         bars.onCorrection()
+        meter?.onCorrection()
         return shown()
     }
 
@@ -5378,7 +5431,7 @@ class RecordViewModel(app: Application) : AndroidViewModel(app) {
         // counter is built and WHICH one are both `LiveCounterPolicy`'s answer
         // now, not an `if` here: this line used to read
         // `begin(if (sensorCounted) exercise.liftDirection() else null)` (#301).
-        sensorCounter.begin(counter, direction)
+        sensorCounter.begin(counter, direction, barMassKgOf(s, exercise))
         // The word the prep of a hold or a carry ends on, at the instant the
         // set's clock starts. Non-null on every TIMED prep and on nothing else:
         // LeadInPolicy pairs the case with the word, so this is one decision
@@ -5476,11 +5529,26 @@ class RecordViewModel(app: Application) : AndroidViewModel(app) {
         imuBuffer += sample
         journal?.appendImu(sample)
         if (LiveFeedPolicy.feedsTracker(liveFeedNow(), armedSensors?.analysed)) feedTracker(sample)
+        feedPeaks(0, sample)
     }
 
     /** A frame from the unit that is NOT the armed one; see [liveFeedOf] (#210). */
     private fun onSecondarySample(sample: ImuSample) {
         if (LiveFeedPolicy.feedsTracker(liveFeedNow(), armedSecondaryRole ?: return)) feedTracker(sample)
+        feedPeaks(1, sample)
+    }
+
+    /**
+     * Each unit's frames to the explosive-pull meter, whichever unit feeds the
+     * readout: the figures are both units' mean. A rep's second unit can close
+     * its run after the call, so the figures are republished when one does.
+     */
+    private fun feedPeaks(unit: Int, sample: ImuSample) {
+        if (!sensorCounter.feedPeaks(unit, sample)) return
+        stateFlow.value = stateFlow.value.copy(
+            explosivePeaks = sensorCounter.peaks,
+            explosivePeakAverage = sensorCounter.peakAverage,
+        )
     }
 
     /**
@@ -5546,6 +5614,8 @@ class RecordViewModel(app: Application) : AndroidViewModel(app) {
                         sensorReps = sensorCounter.rebuild(setCounter, measured),
                         // After the rebuild: argument order is evaluation order.
                         sensorRepFigures = sensorCounter.figures,
+                        explosivePeaks = sensorCounter.peaks,
+                        explosivePeakAverage = sensorCounter.peakAverage,
                     )
             }
             LiveFallback.Withhold -> {
@@ -5598,6 +5668,8 @@ class RecordViewModel(app: Application) : AndroidViewModel(app) {
         stateFlow.value = stateFlow.value.copy(
             sensorReps = shown,
             sensorRepFigures = sensorCounter.figures,
+            explosivePeaks = sensorCounter.peaks,
+            explosivePeakAverage = sensorCounter.peakAverage,
             liveCountWithheld = false,
         )
         if (stateFlow.value.audioCues) milestones.announceRep(shown)

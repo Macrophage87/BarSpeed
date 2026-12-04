@@ -1,0 +1,241 @@
+package com.macrophage.barspeed.dsp
+
+import com.macrophage.barspeed.model.ImuSample
+import java.util.Locale
+import kotlin.math.abs
+
+/**
+ * One rep's live peak figures on an explosive pull, from every unit that saw
+ * it: the MEAN across units, and how far they disagree as +/- percent of it.
+ *
+ * [velocitySpreadPct] and [powerSpreadPct] are half the units' difference over
+ * their mean, x100, so "1000 W +/- 8 %" is two units reading 920 and 1080. Null
+ * where only one unit saw the rep: there is nothing to compare it with, which
+ * is not the same as agreement.
+ */
+data class ExplosivePeak(
+    val velocityMps: Double,
+    val velocitySpreadPct: Double?,
+    /** Null where no bar mass was known; see [ExplosivePeakMeter]. */
+    val powerW: Double?,
+    val powerSpreadPct: Double?,
+    /** How many units the figures come from: 1 or 2. */
+    val units: Int,
+)
+
+/**
+ * Live peak velocity and peak power per rep on an explosive pull, from BOTH
+ * units, shown on every rep even where they disagree (the owner's ruling,
+ * 2026-12-04: "We should have those numbers even if off"). The disagreement
+ * is shown beside each figure rather than used to withhold it.
+ *
+ * ## What it measures
+ *
+ * Each unit runs its own [StreamingSetTracker], only for the drive-frame
+ * acceleration it publishes. A pull starts from rest, so the velocity a drive
+ * reaches is the integral of that acceleration over the run in which it stays
+ * positive, from zero; its maximum is the PEAK VELOCITY. PEAK POWER is the
+ * maximum over the same run of `m * (g + a) * v` -- the force on the bar times
+ * its speed -- with `m` the set's bar load. This is bar power: the lifter's own
+ * body mass is not in it, and on a bodyweight lift the caller passes no mass.
+ *
+ * The integral is short (a pull's drive is well under a second) and restarts
+ * at every drive, so it does not carry the drift of the live integrator the
+ * displacement cap guards. It is still uncorrected: on the owner's 2026-12-04
+ * clean pulls, replayed, the two units on one bar disagreed by up to about
+ * 1 m/s on single reps, which is what the spread is there to show. No figure
+ * here has been compared with a reference device.
+ *
+ * ## Which run is a rep's
+ *
+ * A bar is made at each call of the live counter, at its ARRIVAL stamp, since
+ * the two units' reconstructed clocks start at different frames. For each unit
+ * it is the fastest positive run that ended within [LOOKBACK_MS] before the
+ * call, or [SLACK_MS] after it -- the slack for the other unit's frames, which
+ * arrive in bursts. On an explosive pull the call comes at the bar's flight,
+ * 0.1 to 0.3 s after the drive ends, so the drive's run has ended and the
+ * catch's has not. Runs already given to an earlier bar are not reused.
+ *
+ * Figures are worked out when read, so a bar whose second unit's run closes
+ * after the call fills in once it does; [feed] says when that may have
+ * happened.
+ */
+class ExplosivePeakMeter(
+    direction: LiftDirection,
+    private val massKg: Double?,
+    config: DspConfig = DspConfig(),
+) {
+    private val driveSign = direction.sensorToLifter * direction.concentricSign
+    private val units = List(UNIT_COUNT) { UnitMeter(StreamingSetTracker.forLift(direction, config)) }
+
+    private class Bar(val atMs: Long?, val fromSensor: Boolean)
+
+    private val bars = mutableListOf<Bar>()
+    private var sensorCalls = 0
+
+    /** One entry per rep, in the order the count reached them; null where there is no figure. */
+    val figures: List<ExplosivePeak?>
+        get() {
+            val claimed = Array(UNIT_COUNT) { Long.MIN_VALUE }
+            return bars.map { bar -> bar.atMs?.let { figureAt(it, claimed) } }
+        }
+
+    /**
+     * The mean over the reps that have a figure, each field over the reps
+     * carrying it, or null with none. The spreads are the reps' own spreads
+     * averaged, not a spread of the reps against each other.
+     */
+    val average: ExplosivePeak?
+        get() {
+            val shown = figures.filterNotNull().ifEmpty { return null }
+            val powers = shown.mapNotNull { it.powerW }
+            return ExplosivePeak(
+                velocityMps = shown.map { it.velocityMps }.average(),
+                velocitySpreadPct = shown.mapNotNull { it.velocitySpreadPct }.ifEmpty { null }?.average(),
+                powerW = powers.ifEmpty { null }?.average(),
+                powerSpreadPct = shown.mapNotNull { it.powerSpreadPct }.ifEmpty { null }?.average(),
+                units = shown.maxOf { it.units },
+            )
+        }
+
+    /**
+     * One frame from unit [unit] (0 the armed unit, 1 the other). True when a
+     * run just closed while bars exist -- a figure may have changed.
+     */
+    fun feed(unit: Int, sample: ImuSample): Boolean {
+        val live = units[unit].tracker.feed(sample)
+        return feedFrame(unit, sample.timestampMs, live.elapsedS, live.accelMps2 * driveSign)
+    }
+
+    /**
+     * [feed] past the tracker: one frame of unit [unit]'s DRIVE-frame
+     * acceleration [driveAccelMps2] at reconstructed time [elapsedS] and arrival
+     * stamp [timestampMs]. Internal so a test can draw frames.
+     */
+    internal fun feedFrame(unit: Int, timestampMs: Long, elapsedS: Double, driveAccelMps2: Double): Boolean =
+        units[unit].feed(timestampMs, elapsedS, driveAccelMps2) && bars.isNotEmpty()
+
+    /** The live counter spoke the running total [count] at arrival stamp [atMs]. */
+    fun onCall(count: Int, atMs: Long) {
+        while (sensorCalls < count - 1) {
+            bars += Bar(null, fromSensor = true)
+            sensorCalls++
+        }
+        if (count <= sensorCalls) return
+        bars += Bar(atMs, fromSensor = true)
+        sensorCalls++
+    }
+
+    /** One `+1 REP` tap: a rep with no figure. */
+    fun onCorrection() {
+        bars += Bar(null, fromSensor = false)
+    }
+
+    /** The live counter was rebuilt and restarts at 0; the taps are kept, as `LiveRepFigures` keeps them. */
+    fun onRebuild() {
+        bars.removeAll { it.fromSensor }
+        sensorCalls = 0
+    }
+
+    private fun figureAt(atMs: Long, claimed: Array<Long>): ExplosivePeak? {
+        val runs = units.indices.mapNotNull { i ->
+            units[i].runs
+                .filter { it.endMs > claimed[i] && it.endMs > atMs - LOOKBACK_MS && it.endMs <= atMs + SLACK_MS }
+                .maxByOrNull { it.peakMps }
+                ?.also { claimed[i] = it.endMs }
+        }
+        if (runs.isEmpty()) return null
+        val powers = runs.mapNotNull { it.peakW }.takeIf { it.size == runs.size }
+        return ExplosivePeak(
+            velocityMps = runs.map { it.peakMps }.average(),
+            velocitySpreadPct = spread(runs.map { it.peakMps }),
+            powerW = powers?.average(),
+            powerSpreadPct = powers?.let(::spread),
+            units = runs.size,
+        )
+    }
+
+    private inner class UnitMeter(val tracker: StreamingSetTracker) {
+        val runs = ArrayDeque<Run>()
+        private var prevS = Double.NaN
+        private var v = 0.0
+        private var peakMps = 0.0
+        private var peakW = 0.0
+
+        fun feed(timestampMs: Long, elapsedS: Double, a: Double): Boolean {
+            val dt = if (prevS.isNaN()) 0.0 else elapsedS - prevS
+            prevS = elapsedS
+            if (a > 0.0) {
+                v += a * dt
+                peakMps = maxOf(peakMps, v)
+                peakW = maxOf(peakW, (massKg ?: 0.0) * (G + a) * v)
+                return false
+            }
+            if (v <= 0.0) return false
+            val kept = peakMps >= MIN_RUN_MPS
+            if (kept) runs.addLast(Run(timestampMs, peakMps, peakW.takeIf { massKg != null && massKg > 0.0 }))
+            if (runs.size > RUN_RING) runs.removeFirst()
+            v = 0.0
+            peakMps = 0.0
+            peakW = 0.0
+            return kept
+        }
+    }
+
+    private data class Run(val endMs: Long, val peakMps: Double, val peakW: Double?)
+
+    companion object {
+        /** How far before a call a unit's drive may have ended, ms. */
+        const val LOOKBACK_MS = 1_500L
+
+        /** How far after a call the other unit's drive may be seen to end, ms. */
+        const val SLACK_MS = 150L
+
+        /** A positive run reaching less than this is jitter, not a pull, and is not kept; m/s. */
+        const val MIN_RUN_MPS = 0.2
+
+        private const val UNIT_COUNT = 2
+        private const val RUN_RING = 256
+        private const val G = 9.80665
+
+        private fun spread(values: List<Double>): Double? {
+            if (values.size < 2) return null
+            val mean = values.average()
+            if (mean <= 0.0) return null
+            return (values.max() - values.min()) / 2.0 / abs(mean) * 100.0
+        }
+    }
+}
+
+/**
+ * The in-set words for [ExplosivePeak]: written here, where a test can read
+ * them, rather than in the composable that draws them.
+ */
+object ExplosivePeakText {
+    /**
+     * The line under the headline. With a power figure the headline is the
+     * power, so this is its spread and the velocity with its own; without one
+     * the headline is the velocity and this is its spread alone. "one sensor"
+     * where only one unit saw the rep.
+     */
+    fun repLine(peak: ExplosivePeak): String {
+        val velocity = "${mps(peak.velocityMps)} m/s${pct(peak.velocitySpreadPct)}"
+        return when {
+            peak.powerW != null -> "${spreadOrOne(peak.powerSpreadPct)} · $velocity"
+            else -> spreadOrOne(peak.velocitySpreadPct)
+        }
+    }
+
+    /** The average over [reps] reps: power first where there is one. */
+    fun averageLine(average: ExplosivePeak, reps: Int): String {
+        val velocity = "${mps(average.velocityMps)} m/s${pct(average.velocitySpreadPct)}"
+        val power = average.powerW?.let { "${String.format(Locale.US, "%.0f", it)} W${pct(average.powerSpreadPct)} · " }
+        return "Avg of $reps: ${power.orEmpty()}$velocity"
+    }
+
+    private fun mps(v: Double) = String.format(Locale.US, "%.2f", v)
+
+    private fun pct(spread: Double?) = spread?.let { String.format(Locale.US, " ±%.0f%%", it) }.orEmpty()
+
+    private fun spreadOrOne(spread: Double?) = spread?.let { String.format(Locale.US, "±%.0f%%", it) } ?: "one sensor"
+}

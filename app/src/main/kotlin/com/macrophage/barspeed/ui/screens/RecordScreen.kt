@@ -71,6 +71,7 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.navigation.NavController
 import com.macrophage.barspeed.dsp.AccelArtefact
 import com.macrophage.barspeed.dsp.CoachingRules
+import com.macrophage.barspeed.dsp.ExplosivePeakText
 import com.macrophage.barspeed.dsp.SetAnalysis
 import com.macrophage.barspeed.dsp.VelocityLoss
 import com.macrophage.barspeed.model.AdHocPicker
@@ -3046,7 +3047,11 @@ private fun ExplosiveSetStage(state: RecordState, viewModel: RecordViewModel, sl
     // not `live.repPeakVelocities`, the tracker's retired pairing rule
     // (dsp-core F1). Null is a rep with no figure, so the headline of a rep the
     // lifter added by hand is a dash, not an earlier rep's peak.
-    val peaks = state.sensorRepFigures.map { it?.peakMps }
+    // On an explosive pull, both units' mean per rep (`ExplosivePeakMeter`),
+    // shown even where they disagree, with the disagreement beside it.
+    val pulls = state.explosivePeaks
+    val peaks = pulls?.map { it?.velocityMps } ?: state.sensorRepFigures.map { it?.peakMps }
+    val lastPull = pulls?.lastOrNull()
     val plannedReps = if (state.adHoc) state.repsInput.toIntOrNull() else slot?.reps
     Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.fillMaxWidth()) {
         InSetHeader(state, slot)
@@ -3059,23 +3064,33 @@ private fun ExplosiveSetStage(state: RecordState, viewModel: RecordViewModel, sl
         val repProgress = LiveCountReadout.repProgress(state.sensorReps, plannedReps, state.liveCountWithheld)
         ProgressRing(progress = repProgress) {
             Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                val power = lastPull?.powerW
                 Text(
-                    "PEAK",
+                    if (power != null) "PEAK POWER" else "PEAK",
                     style = MaterialTheme.typography.labelMedium,
                     color = BarColors.Sub,
                     letterSpacing = 2.sp,
                 )
                 Row(verticalAlignment = Alignment.Bottom) {
                     Text(
-                        peaks.lastOrNull()?.let { String.format(Locale.US, "%.2f", it) } ?: "—",
+                        power?.let { String.format(Locale.US, "%.0f", it) }
+                            ?: peaks.lastOrNull()?.let { String.format(Locale.US, "%.2f", it) }
+                            ?: "—",
                         style = MaterialTheme.typography.displayLarge,
                         color = BarColors.Volt,
                     )
                     Text(
-                        " m/s",
+                        if (power != null) " W" else " m/s",
                         style = MaterialTheme.typography.titleMedium,
                         color = BarColors.Sub,
                         modifier = Modifier.padding(bottom = 10.dp),
+                    )
+                }
+                lastPull?.let { pull ->
+                    Text(
+                        ExplosivePeakText.repLine(pull),
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = BarColors.Sub,
                     )
                 }
                 Text(
@@ -3098,6 +3113,14 @@ private fun ExplosiveSetStage(state: RecordState, viewModel: RecordViewModel, sl
             style = MaterialTheme.typography.bodySmall,
             color = BarColors.Sub,
         )
+        state.explosivePeakAverage?.let { avg ->
+            Spacer(Modifier.height(6.dp))
+            Text(
+                ExplosivePeakText.averageLine(avg, pulls.orEmpty().count { it != null }),
+                style = MaterialTheme.typography.titleSmall,
+                color = BarColors.Volt,
+            )
+        }
         Spacer(Modifier.height(14.dp))
         Column(Modifier.fillMaxWidth()) {
             Row(horizontalArrangement = Arrangement.SpaceBetween, modifier = Modifier.fillMaxWidth()) {
