@@ -41,9 +41,10 @@ data class ExplosivePeak(
  * first and second pull can be one -- closes the run and starts the next from
  * zero, so the figure is the faster pull's gain and UNDER-STATES the peak.
  * Integrating through the dip instead was tried on the owner's 2026-12-04
- * clean pulls, replayed: it changed most reps by under 0.1 m/s, and on two
- * it raised the units' disagreement (set 5 rep 1 from 3 % to 28 %), so it
- * was not taken. PEAK POWER is the
+ * clean pulls, replayed: it changed most reps by under 0.1 m/s, raised the
+ * units' disagreement on set 5 rep 1 from 3 % to 28 %, and moved one
+ * single-unit rep (set 4 rep 2) from 1.12 to 2.29 m/s. No reference device
+ * says which is right, so it was not taken. PEAK POWER is the
  * maximum over the same run of `m * (g + a) * v` -- the force on the bar times
  * its speed -- with `m` the set's bar load. This is bar power: the lifter's own
  * body mass is not in it, and on a bodyweight lift the caller passes no mass.
