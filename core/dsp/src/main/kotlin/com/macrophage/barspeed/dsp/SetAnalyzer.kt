@@ -446,10 +446,10 @@ data class SetAnalysis(
      *
      * NOT COMPUTED HERE, for [liveCountTrusted]'s reason and by the same
      * route: `SessionRepository.recordSet` writes it from
-     * `CompletedSet.livePeaks`. It is a second, independent measurement of
-     * the reps [reps] describes -- each unit integrated over its own positive
-     * run, averaged across units -- kept so the two can be compared, and
-     * nothing here reconciles them.
+     * `CompletedSet.livePeaks`. It is a second measurement, made a different
+     * way over the live streams, of the reps the LIVE count called -- which
+     * need not be the reps [reps] describes -- kept so the two can be
+     * compared, and nothing here reconciles them.
      */
     val livePeaks: List<LivePeak>? = null,
 )

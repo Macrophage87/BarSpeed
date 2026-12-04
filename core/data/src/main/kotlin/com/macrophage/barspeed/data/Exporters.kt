@@ -1017,19 +1017,11 @@ fun SetRecordEntity.guideRepsOf(kind: ExerciseKind?, guideCalls: Int?): Int? = R
 )
 
 /**
- * How many rep marks a set's archived rep-mark stream holds, or null where it
- * stores none or the stream will not parse (#336).
- *
- * On a guided set that is the count the cadence guide called; on a set the
- * lifter tapped it is their taps; a sensor-counted set stores none. Which of
- * those it is, `RepsSourcePolicy` decides from the set's shape -- this only
- * counts. `runCatching` for the reason the session document's own rep-mark
- * decode gives: a mark is the least of what either document carries.
- */
-/**
  * One stored [LivePeak] as published: velocity to the millimetre per second,
- * power to a tenth of a watt and the spreads to a tenth of a percent, the
- * resolution the readout itself cannot exceed.
+ * power to a tenth of a watt and the spreads to a tenth of a percent -- finer
+ * than the in-set screen's 0.01 m/s, whole watts and whole percent, so the
+ * comparison with repMetrics is not rounded away. No figure here is accurate
+ * to that resolution.
  */
 internal fun livePeakExport(peak: LivePeak): LivePeakExport = LivePeakExport(
     rep = peak.rep,
@@ -1042,6 +1034,16 @@ internal fun livePeakExport(peak: LivePeak): LivePeakExport = LivePeakExport(
 
 private fun roundTo(value: Double, scale: Double): Double = Math.round(value * scale) / scale
 
+/**
+ * How many rep marks a set's archived rep-mark stream holds, or null where it
+ * stores none or the stream will not parse (#336).
+ *
+ * On a guided set that is the count the cadence guide called; on a set the
+ * lifter tapped it is their taps; a sensor-counted set stores none. Which of
+ * those it is, `RepsSourcePolicy` decides from the set's shape -- this only
+ * counts. `runCatching` for the reason the session document's own rep-mark
+ * decode gives: a mark is the least of what either document carries.
+ */
 fun List<RawStreamEntity>.guideCalls(): Int? = firstOrNull { it.kind == RawStreamEntity.KIND_REPS }
     ?.let { stream -> runCatching { RepMarkCsv.decode(Gzip.decompress(stream.csvGzip)).size }.getOrNull() }
 

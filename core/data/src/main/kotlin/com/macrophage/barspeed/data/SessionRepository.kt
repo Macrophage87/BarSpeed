@@ -619,9 +619,10 @@ class SessionRepository(
             workBegan = set.workBegan,
             startedAtMs = set.startedAtMs,
             endedAtMs = set.endedAtMs,
-            // The live tracker's latch rides in the analysis blob (#302), and
-            // an explosive pull's live peaks beside it: null encodes to nothing, so a set without one is stored
-            // byte for byte as it was before the field existed.
+            // The live tracker's latch rides in the analysis blob (#302), and an
+            // explosive pull's live peaks beside it: null encodes to nothing, so
+            // a set without one is stored byte for byte as it was before the
+            // field existed.
             analysisJson = json.encodeToString(
                 SetAnalysis.serializer(),
                 set.analysis.copy(

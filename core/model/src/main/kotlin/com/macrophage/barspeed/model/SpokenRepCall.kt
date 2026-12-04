@@ -33,7 +33,9 @@ package com.macrophage.barspeed.model
  * `Return`, `Hold`, `Carry`, `Ready`, `Brace`, `Done`, `Time`, `Set ended`,
  * `No count`, `Rest over`, `N seconds`, bare digits) were read for an
  * abbreviation or a number-word an engine might expand, and none was found.
- * That reading is of the spelling, not of any engine's output.
+ * That reading is of the spelling, not of any engine's output. `N watts` (an
+ * explosive pull's peak power, from export 1.28) is not marked either; how an
+ * engine reads a four-digit figure before `watts` has not been heard.
  */
 object SpokenRepCall {
     /** What the word of a rep call is read as: the lower-case word. */

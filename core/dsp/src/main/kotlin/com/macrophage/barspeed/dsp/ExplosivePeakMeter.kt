@@ -26,9 +26,11 @@ data class ExplosivePeak(
 
 /**
  * One rep's [ExplosivePeak] as the set ended, stored with the set so the export
- * can publish what the lifter saw and heard beside the batch analysis's own
- * per-rep figures (owner, 2026-12-04: "include the live power figures. That
- * way we can see how well they compare with post-hoc data").
+ * can publish what the lifter saw as the set ended beside the batch analysis's
+ * own per-rep figures (owner, 2026-12-04: "include the live power figures.
+ * That way we can see how well they compare with post-hoc data"). The spoken
+ * figure was read at the call and can differ where a unit's drive closed
+ * after it; the cue row holds what was said.
  *
  * [rep] is the rep's 1-based place in the set's count, taps included, so a
  * rep the lifter added with `+1 REP` -- which has no figure and is not stored

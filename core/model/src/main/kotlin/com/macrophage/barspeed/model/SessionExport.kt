@@ -4423,7 +4423,9 @@ data class SetExport(
      * segmenter's, so the two line up only where both found the same reps.
      *
      * Absent on every set but an explosive pull the sensor counted, on such a
-     * set where no rep had a figure, and on every set recorded before v0.2.3.
+     * set where no rep had a figure, on every set recorded before v0.2.3, and
+     * on a set recovered from its journal after the app was interrupted, whose
+     * cue track can still carry the spoken power rows.
      */
     val livePeaks: List<LivePeakExport>? = null,
     /**

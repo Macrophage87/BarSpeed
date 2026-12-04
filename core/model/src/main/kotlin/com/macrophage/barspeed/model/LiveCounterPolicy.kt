@@ -206,7 +206,7 @@ object LiveCounterPolicy {
      * word, 2026-12-04), so it missed one pull of set 3: on the analysed
      * unit that pull's drive held 0.05 s and peaked at 1.8 m/s^2, short of
      * `DspConfig.driveMinPhaseS` and `DspConfig.drivePeakAccelMps2`, where
-     * the other unit read 0.13 s and 8.1 and, replayed alone, called all
+     * the other unit read 0.13 s and 8.1 m/s^2 and, replayed alone, called all
      * three on that set.
      *
      * What it costs is [LiveCounter.DRIVE_IMPULSE]'s own record: it misses a

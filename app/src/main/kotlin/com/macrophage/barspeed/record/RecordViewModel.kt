@@ -4832,6 +4832,10 @@ private class VoiceMilestones(private val speak: (List<String>) -> Unit) {
      * the planned count whatever [VoiceMilestonePolicy.repMilestone] says for
      * this set's [milestones]. Reached from the live frame above and from the
      * manual tap.
+     *
+     * [then], where given, is said straight after the call in the same
+     * utterance and written as its own row; it is said only where the call
+     * itself is.
      */
     fun announceRep(repCount: Int, then: String? = null) {
         if (!announceReps) return
@@ -5848,7 +5852,9 @@ class RecordViewModel(app: Application) : AndroidViewModel(app) {
      * rep call into a stroke's own word until #293 -- "Down, Rep 3" -- because
      * TTS speaks with QUEUE_FLUSH and a second utterance would cancel the
      * first; it REPLACES the word now, so a cadence call is one word and one
-     * row and no caller left in this file hands over two.
+     * row. One caller hands over two: [VoiceMilestones], for an explosive
+     * pull's rep call and the rep's peak power after it (owner, 2026-12-04),
+     * said as one utterance and written as two rows at one instant.
      *
      * The instant is still read ONCE, before the rows, and that is the rule
      * rather than a leftover of the merge: reading the clock per row would let
