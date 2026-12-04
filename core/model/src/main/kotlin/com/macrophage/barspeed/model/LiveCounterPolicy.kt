@@ -43,7 +43,8 @@ enum class LiveCounter {
      * `DriveImpulseCandidateTest`'s corpus row is where both are pinned.
      *
      * The counter every sensor-counted set used from #301 until issue #305 --
-     * v0.1.54's -- and the counter nothing selects now. On field-44 it called
+     * v0.1.54's. Since the owner's 2026-12-04 session it counts an explosive
+     * pull off the floor and nothing else. On field-44 it called
      * nothing at 111 and 120 kg, which is what #305 replaced it for.
      */
     DRIVE_IMPULSE,
@@ -165,12 +166,11 @@ object LiveCounterPolicy {
      *
      * ## What SEGMENTER and DRIVE_IMPULSE are now
      *
-     * Nothing selects either. `LiveRepCaller` and `DriveImpulseCounter` ran on
-     * exactly the sets this row governs -- a tempo-guided set is counted by the
-     * metronome and never armed one -- so no production path builds them. Both
-     * are kept rather than deleted, stated so it is not read as oversight:
-     * reverting this decision is one row, and each carries a corpus pin that
-     * re-derives what it did (`LiveRepCallCorpusTest`, `LiveCountDifferentialTest`).
+     * Nothing selects [LiveCounter.SEGMENTER]; it is kept rather than deleted,
+     * stated so it is not read as oversight, and `LiveRepCallCorpusTest`
+     * re-derives what it did. [LiveCounter.DRIVE_IMPULSE] is selected again
+     * since the owner's 2026-12-04 session, for an explosive pull alone --
+     * see [explosivePull].
      *
      * ## [squat]
      *
@@ -185,9 +185,39 @@ object LiveCounterPolicy {
      * (2026-11-06). The lockout rule was fitted on his back squat alone, and
      * on the bench press and Romanian deadlift captures held it misses 12
      * reps against the full-cycle rule's 6 (`LockoutCorpusTest`).
+     *
+     * ## [explosivePull]
+     *
+     * [ExerciseDef.isExplosivePull], carried as `LiftDirection.explosivePull`:
+     * an explosive lift that starts with its concentric -- clean, snatch, a
+     * clean pull. It runs [LiveCounter.DRIVE_IMPULSE].
+     *
+     * WHY. On the owner's 2026-12-04 clean pulls (five sets of three at 43 to
+     * 70 kg, explosive, no tempo) the full-cycle rule called NOTHING, so the
+     * live screen stayed blank. Each pull throws the bar: within 0.3 s of
+     * the drive's end the accelerometer magnitude falls under
+     * `DspConfig.cycleFallG`, and on a concentric-first lift that FALL drops
+     * the drive before it can arm -- the failed-pull guard reading a ballistic
+     * float as a missed grip. Replayed on the bar's analysed unit,
+     * [LiveCounter.DRIVE_IMPULSE] calls 3, 3, 2, 3 and 3 there, each
+     * 0.1 to 0.3 s after the drive ends. The owner's own count for those sets is
+     * not recorded; the plan prescribed three.
+     *
+     * What it costs is [LiveCounter.DRIVE_IMPULSE]'s own record: it misses a
+     * grind, and nothing refuses a failed pull by time. Neither is the shape
+     * of an explosive pull, and the full-cycle rule's alternative here was
+     * zero. No other explosive lift is measured; the clean, the snatch and
+     * the kettlebell forms reach this row by their declared first phase.
+     * An explosive lift that starts with its dip or backswing -- push press,
+     * kettlebell swing -- keeps [LiveCounter.CYCLE], whose FALL rule does not
+     * apply to an eccentric-first lift (#335).
      */
-    fun counterFor(counter: RepCounter, squat: Boolean): LiveCounter? = when (counter) {
-        RepCounter.SENSOR -> if (squat) LiveCounter.LOCKOUT else LiveCounter.CYCLE
+    fun counterFor(counter: RepCounter, squat: Boolean, explosivePull: Boolean = false): LiveCounter? = when (counter) {
+        RepCounter.SENSOR -> when {
+            squat -> LiveCounter.LOCKOUT
+            explosivePull -> LiveCounter.DRIVE_IMPULSE
+            else -> LiveCounter.CYCLE
+        }
         RepCounter.MANUAL, RepCounter.METRONOME, RepCounter.NOBODY -> null
     }
 }

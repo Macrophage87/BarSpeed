@@ -49,6 +49,12 @@ data class LiftDirection(
      * and nothing that measures a rep looks at it.
      */
     val squat: Boolean = false,
+    /**
+     * The lift is an explosive pull off the floor, [ExerciseDef.isExplosivePull].
+     * Not geometry either: read only by `LiveRepCounters.forCounted`, as
+     * [squat] is.
+     */
+    val explosivePull: Boolean = false,
 ) {
     /**
      * The plane to actually measure in. A stack-mounted sensor moves up and
@@ -188,6 +194,7 @@ fun ExerciseDef.liftDirection(): LiftDirection = LiftDirection(
     plane = if (horizontal) MovementPlane.HORIZONTAL else MovementPlane.VERTICAL,
     sensorOnStack = sensorOnStack,
     squat = isSquat,
+    explosivePull = isExplosivePull,
 )
 
 /** One segmented rep, expressed as index spans into the [VelocitySeries]. */

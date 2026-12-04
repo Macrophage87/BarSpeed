@@ -49,5 +49,6 @@ object LiveRepCounters {
      * function instead of an `if` beside a `when`.
      */
     fun forCounted(counter: RepCounter, direction: LiftDirection, config: DspConfig = DspConfig()): LiveRepCounter? =
-        LiveCounterPolicy.counterFor(counter, squat = direction.squat)?.let { of(it, direction, config) }
+        LiveCounterPolicy.counterFor(counter, squat = direction.squat, explosivePull = direction.explosivePull)
+            ?.let { of(it, direction, config) }
 }

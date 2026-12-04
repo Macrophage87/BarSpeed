@@ -46,9 +46,11 @@ import kotlin.math.max
  *   ratio, so on a pulley they are applied in the wrong frame: 2 calls against
  *   10 performed on a leg curl, 0 against 8 on a single-leg press. From #301
  *   until #305 every sensor-counted set reached this class, a machine set
- *   prescribed in reps with no tempo included. None does since #305:
- *   `LiveCounterPolicy.counterFor` arms [CycleRepCounter] on a sensor-counted
- *   set, and this class is built only by name.
+ *   prescribed in reps with no tempo included. From #305 none did:
+ *   `LiveCounterPolicy.counterFor` armed [CycleRepCounter] on a sensor-counted
+ *   set. Since the owner's 2026-12-04 clean pulls it arms this class again on
+ *   an explosive pull off the floor (`LiftDirection.explosivePull`) and on
+ *   nothing else, so no machine set reaches it.
  *
  * There is also no ROM term of any kind, so a short sharp jolt with no travel
  * -- a bar bumped on the rack -- is a rep to this class and is not one to
@@ -81,6 +83,9 @@ class DriveImpulseCounter(
     private var lastDriveSampleS = Double.NaN
     private var awaitBrakeUntilS = Double.NaN
     private var brakeStartS = Double.NaN
+
+    /** The qualified drive the armed brake window belongs to, for [RepCall.Speak.drive]. */
+    private var armedDrive: DriveWindow? = null
 
     /**
      * One published live sample.
@@ -130,6 +135,7 @@ class DriveImpulseCounter(
         if (longEnough && drivePeak >= config.drivePeakAccelMps2) {
             awaitBrakeUntilS = lastDriveSampleS + config.driveMaxGapS
             brakeStartS = Double.NaN
+            armedDrive = DriveWindow(driveStartS, lastDriveSampleS)
         }
         driveStartS = Double.NaN
         drivePeak = 0.0
@@ -148,6 +154,6 @@ class DriveImpulseCounter(
         called++
         awaitBrakeUntilS = Double.NaN
         brakeStartS = Double.NaN
-        return RepCall.Speak(called, timestampMs)
+        return RepCall.Speak(called, timestampMs, armedDrive)
     }
 }

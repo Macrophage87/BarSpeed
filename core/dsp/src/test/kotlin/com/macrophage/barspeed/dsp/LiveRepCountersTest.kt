@@ -121,14 +121,22 @@ class LiveRepCountersTest {
     /**
      * A squat's own definition reaches the lockout counter, and a bench
      * press's and an RDL's -- lowering-first too -- keep the cycle counter.
+     * An explosive pull off the floor reaches the drive-impulse counter
+     * (2026-12-04); a dip-first explosive lift keeps the cycle counter.
      * Through `ExerciseDef.liftDirection`, which is how `RecordViewModel`
      * builds the direction it arms with (owner's choice, 2026-11-06).
      */
     @Test
-    fun `a squat arms the lockout counter and every other lift the cycle counter`() {
+    fun `a squat arms the lockout counter, an explosive pull the impulse counter, the rest the cycle counter`() {
         fun armed(id: String) =
             LiveRepCounters.forCounted(RepCounter.SENSOR, ExerciseDef.resolvedById(id).liftDirection())
         assertTrue(armed("back_squat") is LockoutRepCounter, "back squat")
+        for (id in listOf("clean", "power_clean", "snatch", "power_snatch")) {
+            assertTrue(armed(id) is DriveImpulseCounter, "$id, an explosive pull")
+        }
+        for (id in listOf("push_press", "kettlebell_swing")) {
+            assertTrue(armed(id) is CycleRepCounter, "$id, explosive but dip-first")
+        }
         assertTrue(armed("front_squat") is LockoutRepCounter, "front squat")
         for (id in listOf("bench_press", "romanian_deadlift", "deadlift", "overhead_press")) {
             assertTrue(armed(id) is CycleRepCounter, id)

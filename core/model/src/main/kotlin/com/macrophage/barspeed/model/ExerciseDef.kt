@@ -95,6 +95,20 @@ data class ExerciseDef(
         get() = kind == ExerciseKind.DYNAMIC && startsWith == StartPhase.ECCENTRIC && tokens(id).name("squat")
 
     /**
+     * True for an explosive pull off the floor: an [ExerciseKind.EXPLOSIVE]
+     * lift that starts with its concentric -- clean, snatch, their power and
+     * kettlebell forms, and a plan's clean pull or snatch pull. A push press
+     * and a kettlebell swing start with their dip or backswing and are not.
+     *
+     * It decides one thing, which live rep counter runs (`LiveCounterPolicy`).
+     * On these lifts the bar is thrown: after the drive it reads near free
+     * fall, which the full-cycle counter takes for a dropped pull. On the
+     * owner's 2026-12-04 clean pulls that dropped all fifteen.
+     */
+    val isExplosivePull: Boolean
+        get() = kind == ExerciseKind.EXPLOSIVE && startsWith == StartPhase.CONCENTRIC
+
+    /**
      * True when the lift begins at the top of its range, so the first movement
      * of every rep is downward. This is what the voice guide announces and what
      * the tempo digits are positioned against.

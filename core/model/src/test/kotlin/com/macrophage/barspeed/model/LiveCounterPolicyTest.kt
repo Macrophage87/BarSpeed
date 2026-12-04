@@ -208,4 +208,52 @@ class LiveCounterPolicyTest {
             assertEquals(false, ExerciseDef.resolvedById(id).isSquat, id)
         }
     }
+
+    /**
+     * An explosive pull off the floor the sensor counts runs the drive-impulse
+     * counter (owner's 2026-12-04 clean pulls, where the full-cycle rule called
+     * nothing); a squat still runs the lockout counter and every other lift
+     * the full-cycle one. No other counter arms a live detector either way.
+     */
+    @Test
+    fun `an explosive pull runs the drive-impulse counter`() {
+        assertEquals(
+            LiveCounter.DRIVE_IMPULSE,
+            LiveCounterPolicy.counterFor(RepCounter.SENSOR, squat = false, explosivePull = true),
+        )
+        assertEquals(
+            LiveCounter.CYCLE,
+            LiveCounterPolicy.counterFor(RepCounter.SENSOR, squat = false, explosivePull = false),
+        )
+        for (counter in RepCounter.entries - RepCounter.SENSOR) {
+            assertNull(
+                LiveCounterPolicy.counterFor(counter, squat = false, explosivePull = true),
+                "$counter arms no live counter",
+            )
+        }
+    }
+
+    /**
+     * Which lifts are explosive pulls: an explosive lift that starts with its
+     * concentric. The push press and kettlebell swing start with their dip or
+     * backswing and are not; the deadlift is not explosive.
+     */
+    @Test
+    fun `an explosive pull is an explosive lift that starts with the pull`() {
+        val pulls = listOf("clean", "power_clean", "snatch", "power_snatch", "kettlebell_clean", "kettlebell_snatch")
+        for (id in pulls) {
+            assertEquals(true, ExerciseDef.resolvedById(id).isExplosivePull, id)
+        }
+        val others = listOf("push_press", "kettlebell_swing", "deadlift", "back_squat", "bench_press")
+        for (id in others) {
+            assertEquals(false, ExerciseDef.resolvedById(id).isExplosivePull, id)
+        }
+        val declaredCleanPull = ExerciseDef(
+            "clean_pull",
+            "Clean Pull",
+            StartPhase.CONCENTRIC,
+            ExerciseKind.EXPLOSIVE,
+        )
+        assertEquals(true, declaredCleanPull.isExplosivePull, "a plan's clean pull declared explosive")
+    }
 }
