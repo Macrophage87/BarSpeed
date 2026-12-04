@@ -5077,6 +5077,7 @@ class RecordViewModel(app: Application) : AndroidViewModel(app) {
     // Made now whatever the cue toggle says (UX review 2026-11-06, voice F8): the engine binds
     // asynchronously, so a voice first made at a tempo set's START lost its opening words.
     private var voice: VoiceCounter? = VoiceCounter(app)
+
     // One utterance for a rep call and the peak power after it: the engine
     // speaks with QUEUE_FLUSH, so a second utterance would cut the call off.
     private val milestones = VoiceMilestones { speakCues(it, it.joinToString(", ")) }
