@@ -32,15 +32,23 @@ data class ExplosivePeak(
  * ## What it measures
  *
  * Each unit runs its own [StreamingSetTracker], only for the drive-frame
- * acceleration it publishes. A pull starts from rest, so the velocity a drive
- * reaches is the integral of that acceleration over the run in which it stays
- * positive, from zero; its maximum is the PEAK VELOCITY. PEAK POWER is the
+ * acceleration it publishes. A RUN is a stretch of frames whose acceleration
+ * is above zero; its velocity is the integral over the run from zero, and the
+ * fastest run's maximum is what is shown as PEAK VELOCITY. That is the
+ * velocity GAINED over one positive run, which is the bar's peak velocity only
+ * where the pull starts from rest and its acceleration never touches zero.
+ * A frame at or below zero inside the pull -- a clean's transition between
+ * first and second pull can be one -- closes the run and starts the next from
+ * zero, so the figure is the faster pull's gain and UNDER-STATES the peak.
+ * Integrating through the dip instead was tried on the owner's 2026-12-04
+ * clean pulls, replayed: it changed most reps by under 0.1 m/s, and on two
+ * it raised the units' disagreement (set 5 rep 1 from 3 % to 28 %), so it
+ * was not taken. PEAK POWER is the
  * maximum over the same run of `m * (g + a) * v` -- the force on the bar times
  * its speed -- with `m` the set's bar load. This is bar power: the lifter's own
  * body mass is not in it, and on a bodyweight lift the caller passes no mass.
  *
- * The integral is short (a pull's drive is well under a second) and restarts
- * at every drive, so it does not carry the drift of the live integrator the
+ * The integral is short and restarts at every run, so it does not carry the drift of the live integrator the
  * displacement cap guards. It is still uncorrected: on the owner's 2026-12-04
  * clean pulls, replayed, the two units on one bar disagreed by up to about
  * 1 m/s on single reps, which is what the spread is there to show. No figure
@@ -52,9 +60,9 @@ data class ExplosivePeak(
  * the two units' reconstructed clocks start at different frames. For each unit
  * it is the fastest positive run that ended within [LOOKBACK_MS] before the
  * call, or [SLACK_MS] after it -- the slack for the other unit's frames, which
- * arrive in bursts. On an explosive pull the call comes at the bar's flight,
- * 0.1 to 0.3 s after the drive ends, so the drive's run has ended and the
- * catch's has not. Runs already given to an earlier bar are not reused.
+ * arrive in bursts. The live counter calls at a brake, and on the owner's
+ * 2026-12-04 clean pulls, replayed, that came 0.1 to 0.3 s after the drive,
+ * so the drive's run had closed and the catch's had not. Runs already given to an earlier bar are not reused.
  *
  * Figures are worked out when read, so a bar whose second unit's run closes
  * after the call fills in once it does; [feed] says when that may have

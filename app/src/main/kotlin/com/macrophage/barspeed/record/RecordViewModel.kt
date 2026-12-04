@@ -1857,24 +1857,6 @@ private fun journaledWorkStart(
 }
 
 /**
- * The facts a recovered capture is written back under (#100), read at the
- * set's start from the same inputs `endSet` reads at its end.
- *
- * The geometry, the stack rule and the load are the declaration [analysedAs]
- * and [SetLoadPolicy.recordedLoad] are handed there; the analysed-unit choice
- * is not made here, because it reads the stream, and the recovery makes it
- * again from the stream it finds on disk. A load changed after START is the
- * one way the two can differ, and the recovered row then carries the load the
- * set began at -- the only one a kill leaves on the disk.
- *
- * The counter and the prep seconds are [counterAtStart]'s,
- * [prepSecondsAtStart]'s and [plannedPrepSecondsAtStart]'s answers, the same
- * calls [RecordViewModel.beginSet] freezes them with, over the same state at
- * the same moment. The tempo, warm-up, added and planned-side facts are read
- * off the slot with the expressions `endSet` writes the row's own with (#100
- * review round 1), so a recovered set carries what its own write would have.
- */
-/**
  * The bar's mass for live peak power: the set's recorded load, as its row will
  * store it, or null on a bodyweight lift -- whose load is what was ADDED, not
  * what moved -- and where no load is known.
@@ -1893,6 +1875,24 @@ private fun barMassKgOf(s: RecordState, exercise: ExerciseDef): Double? {
     ).loadKg.takeIf { it > 0.0 }
 }
 
+/**
+ * The facts a recovered capture is written back under (#100), read at the
+ * set's start from the same inputs `endSet` reads at its end.
+ *
+ * The geometry, the stack rule and the load are the declaration [analysedAs]
+ * and [SetLoadPolicy.recordedLoad] are handed there; the analysed-unit choice
+ * is not made here, because it reads the stream, and the recovery makes it
+ * again from the stream it finds on disk. A load changed after START is the
+ * one way the two can differ, and the recovered row then carries the load the
+ * set began at -- the only one a kill leaves on the disk.
+ *
+ * The counter and the prep seconds are [counterAtStart]'s,
+ * [prepSecondsAtStart]'s and [plannedPrepSecondsAtStart]'s answers, the same
+ * calls [RecordViewModel.beginSet] freezes them with, over the same state at
+ * the same moment. The tempo, warm-up, added and planned-side facts are read
+ * off the slot with the expressions `endSet` writes the row's own with (#100
+ * review round 1), so a recovered set carries what its own write would have.
+ */
 private fun journalFactsOf(
     s: RecordState,
     exercise: ExerciseDef,

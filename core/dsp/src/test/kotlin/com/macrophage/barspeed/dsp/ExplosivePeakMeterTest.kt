@@ -89,6 +89,32 @@ class ExplosivePeakMeterTest {
         assertNear(2.0, meter.figures.single()?.velocityMps, "the pull's peak, not the catch's")
     }
 
+    /** Frames of unit 0 from [fromS], each segment a duration and an acceleration, 10 ms apart. */
+    private fun ExplosivePeakMeter.draw(vararg segments: Pair<Double, Double>, fromS: Double = 0.0) {
+        var n = Math.round(fromS * 100).toInt()
+        for ((durationS, accel) in segments) {
+            repeat(Math.round(durationS * 100).toInt()) {
+                feedFrame(0, n * 10L, n / 100.0, accel)
+                n++
+            }
+        }
+    }
+
+    /**
+     * A clean's double pull: the first pull, a short dip at the transition,
+     * the second pull, then the flight. The dip closes the first run, so the
+     * figure is the second pull's gain alone, 2.4, where the bar's peak was
+     * about 4.1 -- the under-statement the class KDoc names, pinned so a
+     * change to it is a decision and not an accident.
+     */
+    @Test
+    fun `a dip between the first and second pull shows the faster pull's gain alone`() {
+        val meter = ExplosivePeakMeter(direction, massKg = 50.0)
+        meter.draw(1.0 to 0.0, 0.3 to 6.0, 0.05 to -2.0, 0.2 to 12.0, 0.3 to -G)
+        meter.onCall(1, atMs = 1_700L)
+        assertNear(2.4, meter.figures.single()?.velocityMps, "the second pull's gain")
+    }
+
     /** A `+1 REP` tap is a rep with no figure, and the average is over the reps that have one. */
     @Test
     fun `the average is over the reps with a figure`() {
