@@ -255,5 +255,12 @@ class LiveCounterPolicyTest {
             ExerciseKind.EXPLOSIVE,
         )
         assertEquals(true, declaredCleanPull.isExplosivePull, "a plan's clean pull declared explosive")
+        assertEquals(
+            false,
+            declaredCleanPull.copy(sensorOnStack = true).isExplosivePull,
+            "an explosive pull on a cable stack keeps the full-cycle counter",
+        )
+        assertEquals(false, declaredCleanPull.copy(travelRatio = 2.0).isExplosivePull, "a pulley ratio")
+        assertEquals(false, declaredCleanPull.copy(horizontal = true).isExplosivePull, "a horizontal pull")
     }
 }

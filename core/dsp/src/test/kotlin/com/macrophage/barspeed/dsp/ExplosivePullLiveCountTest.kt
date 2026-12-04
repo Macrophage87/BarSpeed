@@ -12,7 +12,7 @@ import kotlin.test.assertTrue
 /**
  * Why an explosive pull off the floor is counted on impulse and not on the
  * full cycle: the owner's 2026-12-04 clean pulls, where the full-cycle
- * counter called none of fifteen and the live screen stayed blank.
+ * counter called nothing on any of five sets and the live screen stayed blank.
  *
  * Drawn frames, 100 Hz, in the drive frame, through the default [DspConfig]:
  * a THROWN pull -- a hard drive, then the bar in flight, its accelerometer
@@ -57,25 +57,32 @@ class ExplosivePullLiveCountTest {
     }
 
     /**
-     * Three thrown pulls 3 s apart: a 0.4-s drive at 12 m/s^2, 0.25 s of flight
-     * at minus g and 0.05 g, a 0.3-s catch at -6 m/s^2, then the bar set down
-     * -- a floor contact 1.0 s after the drive ended -- and still until the
-     * next.
+     * Three thrown pulls 3 s apart: a 0.4-s drive at 12 m/s^2, 0.4 s of flight
+     * at minus g and 0.05 g, a 0.3-s catch at -6 m/s^2, then the bar held and
+     * set down -- a floor contact 2.4 s after the drive ended, past
+     * [DspConfig.cycleMinCycleS], so the contact cannot be what refuses it.
      */
     private fun threeThrownPulls(): Stream {
         val s = Stream().hold(1.0, 0.0)
         for (rep in 0 until 3) {
             val start = 1.0 + rep * 3.0
-            s.hold(start + 0.4, 12.0).hold(start + 0.65, -G, magnitudeG = 0.05).hold(start + 0.95, -6.0)
-                .hold(start + 1.4, 0.0).contact().hold(start + 3.0, 0.0)
+            s.hold(start + 0.4, 12.0).hold(start + 0.8, -G, magnitudeG = 0.05).hold(start + 1.1, -6.0)
+                .hold(start + 2.8, 0.0).contact().hold(start + 3.0, 0.0)
         }
         return s
     }
 
+    /**
+     * The FALL is the mechanism: the full-cycle counter calls none, and the
+     * same counter with the FALL rejection off ([CycleRule.fallRejectsFor]
+     * false, as on an eccentric-first lift) calls all three, at the contact.
+     */
     @Test
-    fun `the full-cycle counter drops every thrown pull`() {
-        val cycle = CycleRepCounter(cleanPull.liftDirection())
-        assertEquals(emptyList(), threeThrownPulls().calls(cycle), "full-cycle calls on three thrown pulls")
+    fun `the full-cycle counter's FALL rejection drops every thrown pull`() {
+        val direction = cleanPull.liftDirection()
+        assertEquals(emptyList(), threeThrownPulls().calls(CycleRepCounter(direction)), "full-cycle calls")
+        val noFall = CycleRepCounter(direction, CycleRule(DspConfig(), fallRejects = false))
+        assertEquals(3, threeThrownPulls().calls(noFall).size, "calls with the FALL rejection off")
     }
 
     /**
@@ -92,7 +99,7 @@ class ExplosivePullLiveCountTest {
         assertEquals(3, calls.size, "calls on three thrown pulls")
         calls.forEachIndexed { rep, (atS, _) ->
             val driveEndS = 1.4 + rep * 3.0
-            assertTrue(atS > driveEndS && atS < driveEndS + 0.25, "rep ${rep + 1} called at $atS s, inside its flight")
+            assertTrue(atS > driveEndS && atS < driveEndS + 0.4, "rep ${rep + 1} called at $atS s, inside its flight")
         }
         assertEquals(
             listOf(DriveWindow(1.0, 1.39), DriveWindow(4.0, 4.39), DriveWindow(7.0, 7.39)),

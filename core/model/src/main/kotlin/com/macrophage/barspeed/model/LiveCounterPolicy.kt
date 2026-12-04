@@ -178,8 +178,9 @@ object LiveCounterPolicy {
      * A squat runs [LiveCounter.LOCKOUT] since the owner's 2026-11-06
      * session, where the full-cycle rule called his walk-out as rep 1, every
      * squat a rep late and the last on the rack, and dropped two of five reps
-     * on the empty bar. Every other lift runs [LiveCounter.CYCLE], which every
-     * paragraph above is about.
+     * on the empty bar. An explosive pull runs [LiveCounter.DRIVE_IMPULSE]
+     * ([explosivePull], below); every other lift runs [LiveCounter.CYCLE],
+     * which every paragraph above is about.
      *
      * THE OWNER CHOSE SQUATS ONLY over every lowering-first lift
      * (2026-11-06). The lockout rule was fitted on his back squat alone, and
@@ -190,7 +191,8 @@ object LiveCounterPolicy {
      *
      * [ExerciseDef.isExplosivePull], carried as `LiftDirection.explosivePull`:
      * an explosive lift that starts with its concentric -- clean, snatch, a
-     * clean pull. It runs [LiveCounter.DRIVE_IMPULSE].
+     * clean pull -- on free weight: not stack-mounted, pulley-ratioed or
+     * horizontal. It runs [LiveCounter.DRIVE_IMPULSE].
      *
      * WHY. On the owner's 2026-12-04 clean pulls (five sets of three at 43 to
      * 70 kg, explosive, no tempo) the full-cycle rule called NOTHING, so the

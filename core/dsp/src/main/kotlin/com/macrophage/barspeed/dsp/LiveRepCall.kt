@@ -26,8 +26,9 @@ sealed interface RepCall {
      * instant every other stream can be lined up against.
      *
      * [drive] is the drive the call closes, on `LiveSetState.elapsedS`'s clock,
-     * where the counter knows it: [CycleRepCounter] sets it, the two retired
-     * counters leave it null. [LiveRepFigures] reads it to give the call its
+     * where the counter knows it: [CycleRepCounter], [LockoutRepCounter] and
+     * [DriveImpulseCounter] set it; [LiveRepCaller], which nothing selects,
+     * leaves it null. [LiveRepFigures] reads it to give the call its
      * own bar.
      */
     data class Speak(val count: Int, val atTimestampMs: Long, val drive: DriveWindow? = null) : RepCall

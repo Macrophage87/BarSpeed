@@ -22,7 +22,9 @@ enum class RepCounter {
      *
      * WHICH detector is [LiveCounterPolicy.counterFor]'s answer and not a fact
      * about this member. It is `LockoutRepCounter` on a squat since the
-     * owner's 2026-11-06 session and `CycleRepCounter` on every other lift;
+     * owner's 2026-11-06 session, `DriveImpulseCounter` on an explosive pull
+     * since the owner's 2026-12-04 session, and `CycleRepCounter` on every
+     * other lift;
      * it was `CycleRepCounter` on every lift since issue #305, was
      * `DriveImpulseCounter` from #301 and `LiveRepCaller` from #286 until then;
      * the naming here read `LiveRepCaller`

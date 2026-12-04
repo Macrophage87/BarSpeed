@@ -103,10 +103,18 @@ data class ExerciseDef(
      * It decides one thing, which live rep counter runs (`LiveCounterPolicy`).
      * On these lifts the bar is thrown: after the drive it reads near free
      * fall, which the full-cycle counter takes for a dropped pull. On the
-     * owner's 2026-12-04 clean pulls that dropped all fifteen.
+     * owner's 2026-12-04 clean pulls that dropped every pull: live count 0 on
+     * all five sets.
+     *
+     * Free-weight vertical work only: a stack-mounted, pulley-ratioed or
+     * horizontal lift is not one, because the drive-impulse counter's
+     * thresholds are drive-frame numbers that collapse through a pulley
+     * (`DriveImpulseCounter`'s KDoc), so a plan's explosive cable pull keeps
+     * the full-cycle counter.
      */
     val isExplosivePull: Boolean
-        get() = kind == ExerciseKind.EXPLOSIVE && startsWith == StartPhase.CONCENTRIC
+        get() = kind == ExerciseKind.EXPLOSIVE && startsWith == StartPhase.CONCENTRIC &&
+            !sensorOnStack && !horizontal && travelRatio == 1.0
 
     /**
      * True when the lift begins at the top of its range, so the first movement

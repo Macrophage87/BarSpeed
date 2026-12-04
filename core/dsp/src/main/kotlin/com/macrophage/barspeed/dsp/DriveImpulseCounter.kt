@@ -50,7 +50,8 @@ import kotlin.math.max
  *   `LiveCounterPolicy.counterFor` armed [CycleRepCounter] on a sensor-counted
  *   set. Since the owner's 2026-12-04 clean pulls it arms this class again on
  *   an explosive pull off the floor (`LiftDirection.explosivePull`) and on
- *   nothing else, so no machine set reaches it.
+ *   nothing else. That predicate excludes a stack-mounted, pulley-ratioed or
+ *   horizontal lift, so no machine set reaches it.
  *
  * There is also no ROM term of any kind, so a short sharp jolt with no travel
  * -- a bar bumped on the rack -- is a rep to this class and is not one to
