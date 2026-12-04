@@ -144,6 +144,29 @@ class ExplosivePeakMeterTest {
         assertNull(meter.average, "no figure left to average")
     }
 
+    /** The record keeps each rep's place in the count, so a tap leaves a gap rather than renumbering. */
+    @Test
+    fun `the record numbers each rep by its place in the count`() {
+        val meter = ExplosivePeakMeter(direction, massKg = 50.0)
+        meter.pull(0, accel = 10.0)
+        meter.onCall(1, atMs = 1_300L)
+        meter.onCorrection()
+        meter.pull(0, accel = 5.0, fromS = 2.0, untilS = 3.5)
+        meter.onCall(2, atMs = 3_300L)
+        val record = meter.recorded()
+        assertEquals(listOf(1, 3), record.map { it.rep }, "the tapped rep has no entry and rep 3 keeps its place")
+        assertNear(1.0, record[1].velocityMps, "the second pull")
+        assertEquals(1, record[1].units)
+    }
+
+    @Test
+    fun `the spoken power is rounded to 10 W, and nothing is said without one`() {
+        assertEquals("1150 watts", ExplosivePeakText.spoken(ExplosivePeak(2.36, 4.2, 1145.4, 3.6, units = 2)))
+        assertEquals("880 watts", ExplosivePeakText.spoken(ExplosivePeak(1.2, null, 884.9, null, units = 1)))
+        assertNull(ExplosivePeakText.spoken(ExplosivePeak(2.0, 6.0, null, null, units = 2)), "no bar load")
+        assertNull(ExplosivePeakText.spoken(null), "no figure")
+    }
+
     private companion object {
         const val G = 9.80665
     }

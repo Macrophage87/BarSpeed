@@ -74,6 +74,7 @@ class SchemaExportKeySetContractTest {
                 serialKeysOf(PhaseTallyExport.serializer()),
             listOf("\$defs", "set", "properties", "hr") to serialKeysOf(HrSetSummary.serializer()),
             listOf("\$defs", "set", "properties", "voiceCues", "items") to serialKeysOf(VoiceCue.serializer()),
+            listOf("\$defs", "set", "properties", "livePeaks", "items") to serialKeysOf(LivePeakExport.serializer()),
         )
 
     @Test

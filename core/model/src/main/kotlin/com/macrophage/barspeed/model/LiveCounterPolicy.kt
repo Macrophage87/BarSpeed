@@ -202,8 +202,12 @@ object LiveCounterPolicy {
      * the drive before it can arm -- the failed-pull guard reading a ballistic
      * float as a missed grip. Replayed on the bar's analysed unit,
      * [LiveCounter.DRIVE_IMPULSE] calls 3, 3, 2, 3 and 3 there, each
-     * 0.1 to 0.3 s after the drive ends. The owner's own count for those sets is
-     * not recorded; the plan prescribed three.
+     * 0.1 to 0.3 s after the drive ends. The owner lifted three a set (his
+     * word, 2026-12-04), so it missed one pull of set 3: on the analysed
+     * unit that pull's drive held 0.05 s and peaked at 1.8 m/s^2, short of
+     * `DspConfig.driveMinPhaseS` and `DspConfig.drivePeakAccelMps2`, where
+     * the other unit read 0.13 s and 8.1 and, replayed alone, called all
+     * three on that set.
      *
      * What it costs is [LiveCounter.DRIVE_IMPULSE]'s own record: it misses a
      * grind, and nothing refuses a failed pull by time. Neither is the shape

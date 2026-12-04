@@ -438,6 +438,20 @@ data class SetAnalysis(
      * written once and nothing re-runs the live tracker at export time.
      */
     val liveCountTrusted: Boolean? = null,
+    /**
+     * The live peak figures an explosive pull showed and said, one per rep
+     * that had one -- `ExplosivePeakMeter.recorded` as the set ended -- or
+     * null on every other set and on any set recorded before they were
+     * stored.
+     *
+     * NOT COMPUTED HERE, for [liveCountTrusted]'s reason and by the same
+     * route: `SessionRepository.recordSet` writes it from
+     * `CompletedSet.livePeaks`. It is a second, independent measurement of
+     * the reps [reps] describes -- each unit integrated over its own positive
+     * run, averaged across units -- kept so the two can be compared, and
+     * nothing here reconciles them.
+     */
+    val livePeaks: List<LivePeak>? = null,
 )
 
 /** Full batch analysis of one recorded set. */

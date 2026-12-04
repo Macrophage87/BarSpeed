@@ -1,6 +1,7 @@
 package com.macrophage.barspeed.data
 
 import com.macrophage.barspeed.dsp.ImuCsv
+import com.macrophage.barspeed.dsp.LivePeak
 import com.macrophage.barspeed.dsp.SetAnalysis
 import com.macrophage.barspeed.hrm.HrTrust
 import com.macrophage.barspeed.model.CustomExerciseRepair
@@ -99,6 +100,17 @@ data class CompletedSet(
      * carried there, which is always null -- `SetAnalyzer` never sets it.
      */
     val liveCountTrusted: Boolean? = null,
+    /**
+     * The live peak figures of an explosive pull the sensor counted, one per
+     * rep that had one, or null on every other set. The caller reads them off
+     * `ExplosivePeakMeter.recorded` as the set ends.
+     *
+     * Stored inside `analysisJson` as `SetAnalysis.livePeaks`, by
+     * [liveCountTrusted]'s route, so `DATABASE_VERSION` does not move. An
+     * empty list is stored as null: a meter that ran and matched no rep has
+     * nothing to compare.
+     */
+    val livePeaks: List<LivePeak>? = null,
     /**
      * Timed sets (planks, carries): recorded and planned hold/carry seconds.
      *
@@ -607,12 +619,15 @@ class SessionRepository(
             workBegan = set.workBegan,
             startedAtMs = set.startedAtMs,
             endedAtMs = set.endedAtMs,
-            // The live tracker's latch rides in the analysis blob (#302):
-            // null encodes to nothing, so a set without one is stored
+            // The live tracker's latch rides in the analysis blob (#302), and
+            // an explosive pull's live peaks beside it: null encodes to nothing, so a set without one is stored
             // byte for byte as it was before the field existed.
             analysisJson = json.encodeToString(
                 SetAnalysis.serializer(),
-                set.analysis.copy(liveCountTrusted = set.liveCountTrusted),
+                set.analysis.copy(
+                    liveCountTrusted = set.liveCountTrusted,
+                    livePeaks = set.livePeaks?.takeIf { it.isNotEmpty() },
+                ),
             ),
             // Which contract the blob above was computed under (#38): this
             // build's, because this build computed it and no later export

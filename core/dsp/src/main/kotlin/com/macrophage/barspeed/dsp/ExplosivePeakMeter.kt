@@ -1,6 +1,7 @@
 package com.macrophage.barspeed.dsp
 
 import com.macrophage.barspeed.model.ImuSample
+import kotlinx.serialization.Serializable
 import java.util.Locale
 import kotlin.math.abs
 
@@ -20,6 +21,28 @@ data class ExplosivePeak(
     val powerW: Double?,
     val powerSpreadPct: Double?,
     /** How many units the figures come from: 1 or 2. */
+    val units: Int,
+)
+
+/**
+ * One rep's [ExplosivePeak] as the set ended, stored with the set so the export
+ * can publish what the lifter saw and heard beside the batch analysis's own
+ * per-rep figures (owner, 2026-12-04: "include the live power figures. That
+ * way we can see how well they compare with post-hoc data").
+ *
+ * [rep] is the rep's 1-based place in the set's count, taps included, so a
+ * rep the lifter added with `+1 REP` -- which has no figure and is not stored
+ * -- leaves a gap in the numbering rather than shifting the reps after it.
+ * Stored inside `SetAnalysis` for `liveCountTrusted`'s reason: a column and
+ * a database version are not spent on it.
+ */
+@Serializable
+data class LivePeak(
+    val rep: Int,
+    val velocityMps: Double,
+    val velocitySpreadPct: Double? = null,
+    val powerW: Double? = null,
+    val powerSpreadPct: Double? = null,
     val units: Int,
 )
 
@@ -106,6 +129,17 @@ class ExplosivePeakMeter(
                 units = shown.maxOf { it.units },
             )
         }
+
+    /**
+     * [figures] as they stand, for the set's record: one [LivePeak] per rep
+     * that has a figure, numbered by its place in the count. Read as the set
+     * ends, when every unit's run for the last rep has closed or never will.
+     */
+    fun recorded(): List<LivePeak> = figures.mapIndexedNotNull { i, peak ->
+        peak?.let {
+            LivePeak(i + 1, it.velocityMps, it.velocitySpreadPct, it.powerW, it.powerSpreadPct, it.units)
+        }
+    }
 
     /**
      * One frame from unit [unit] (0 the armed unit, 1 the other). True when a
@@ -245,6 +279,21 @@ object ExplosivePeakText {
     private fun mps(v: Double) = String.format(Locale.US, "%.2f", v)
 
     private fun pct(spread: Double?) = spread?.let { String.format(Locale.US, " ±%.0f%%", it) }.orEmpty()
+
+    /**
+     * What is said after a rep's call: its peak power rounded to the nearest
+     * 10 W, as `"1150 watts"`, or null where the rep has no power figure --
+     * no figure yet, a bodyweight lift, or a `+1 REP` tap. The word is spoken
+     * and written to the cue track as one row, so the row is never a bare
+     * number and cannot be read as a rep count or a tempo digit. One figure,
+     * no spread: the lifter hears the mean and reads the spread on screen.
+     */
+    fun spoken(peak: ExplosivePeak?): String? {
+        val watts = peak?.powerW ?: return null
+        return "${Math.round(watts / SPOKEN_STEP_W) * SPOKEN_STEP_W} watts"
+    }
+
+    private const val SPOKEN_STEP_W = 10L
 
     private fun spreadOrOne(spread: Double?) = spread?.let { String.format(Locale.US, "±%.0f%%", it) } ?: "one sensor"
 }

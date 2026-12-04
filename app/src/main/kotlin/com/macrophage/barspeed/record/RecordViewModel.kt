@@ -19,8 +19,10 @@ import com.macrophage.barspeed.data.SetJournalStore
 import com.macrophage.barspeed.dsp.CadencePlan
 import com.macrophage.barspeed.dsp.ExplosivePeak
 import com.macrophage.barspeed.dsp.ExplosivePeakMeter
+import com.macrophage.barspeed.dsp.ExplosivePeakText
 import com.macrophage.barspeed.dsp.HoldRelease
 import com.macrophage.barspeed.dsp.LiftDirection
+import com.macrophage.barspeed.dsp.LivePeak
 import com.macrophage.barspeed.dsp.LiveRepCounter
 import com.macrophage.barspeed.dsp.LiveRepCounters
 import com.macrophage.barspeed.dsp.LiveRepFigures
@@ -685,6 +687,12 @@ private data class PendingSetWrite(
      * to the row and from there to the export, and no further.
      */
     val liveCountTrusted: Boolean?,
+    /**
+     * An explosive pull's live peak figures as the set ended, one per rep that
+     * had one, or null on every other set. Frozen at [RecordViewModel.endSet]
+     * for [liveCountTrusted]'s reason: the next set replaces the meter.
+     */
+    val livePeaks: List<LivePeak>?,
     val side: String?,
     /**
      * The arm the PLAN prescribed, frozen beside [side] the way [plannedReps]
@@ -1247,6 +1255,8 @@ private fun completedSetOf(p: PendingSetWrite, analysis: SetAnalysis, written: C
     // The live integrator's latch, frozen at endSet (#302); the repository
     // stores it inside the analysis blob.
     liveCountTrusted = p.liveCountTrusted,
+    // The explosive pull's live peaks, frozen at endSet; stored the same way.
+    livePeaks = p.livePeaks,
     actualDurationS = p.actualDurationS,
     // The word, not the constant: `HoldEndSource` owns the four strings and
     // the row stores one of them (#259).
@@ -4718,6 +4728,10 @@ private class SensorRepCounter {
     val peakAverage: ExplosivePeak?
         get() = meter?.average
 
+    /** [meter]'s figures for the set's record, or null with no meter. */
+    val recordedPeaks: List<LivePeak>?
+        get() = meter?.recorded()
+
     /** One frame of unit [unit] (0 armed, 1 the other) to [meter]; true when a figure may have changed. */
     fun feedPeaks(unit: Int, sample: ImuSample): Boolean = meter?.feed(unit, sample) == true
 
@@ -4779,7 +4793,7 @@ private class SensorRepCounter {
     )
 }
 
-private class VoiceMilestones(private val speak: (String) -> Unit) {
+private class VoiceMilestones(private val speak: (List<String>) -> Unit) {
     private var announceReps = false
     private var plannedReps: Int? = null
     private var milestones = VoiceMilestonePolicy.Milestones.CALLS_SET_OVER
@@ -4810,7 +4824,7 @@ private class VoiceMilestones(private val speak: (String) -> Unit) {
         val next = VoiceMilestonePolicy.phaseCount(phase, elapsedS, countedPhase, spokenSecond)
         countedPhase = next.phase
         spokenSecond = next.second
-        next.speak?.let(speak)
+        next.speak?.let { speak(listOf(it)) }
     }
 
     /**
@@ -4819,11 +4833,11 @@ private class VoiceMilestones(private val speak: (String) -> Unit) {
      * this set's [milestones]. Reached from the live frame above and from the
      * manual tap.
      */
-    fun announceRep(repCount: Int) {
+    fun announceRep(repCount: Int, then: String? = null) {
         if (!announceReps) return
         val cue = VoiceMilestonePolicy.repMilestone(repCount, announcedRep, plannedReps, milestones) ?: return
         announcedRep = repCount
-        speak(cue)
+        speak(listOfNotNull(cue, then))
     }
 }
 
@@ -5063,7 +5077,9 @@ class RecordViewModel(app: Application) : AndroidViewModel(app) {
     // Made now whatever the cue toggle says (UX review 2026-11-06, voice F8): the engine binds
     // asynchronously, so a voice first made at a tempo set's START lost its opening words.
     private var voice: VoiceCounter? = VoiceCounter(app)
-    private val milestones = VoiceMilestones { speakCue(it) }
+    // One utterance for a rep call and the peak power after it: the engine
+    // speaks with QUEUE_FLUSH, so a second utterance would cut the call off.
+    private val milestones = VoiceMilestones { speakCues(it, it.joinToString(", ")) }
     private var plannedRepsForSet: Int? = null
 
     /**
@@ -5672,7 +5688,13 @@ class RecordViewModel(app: Application) : AndroidViewModel(app) {
             explosivePeakAverage = sensorCounter.peakAverage,
             liveCountWithheld = false,
         )
-        if (stateFlow.value.audioCues) milestones.announceRep(shown)
+        // An explosive pull's peak power rides after the call, in the same
+        // utterance (owner, 2026-12-04: "say the peak power number after each
+        // rep"). The figure is what the meter holds at the call; a unit whose
+        // run closes later fills the screen in, not the voice.
+        if (stateFlow.value.audioCues) {
+            milestones.announceRep(shown, ExplosivePeakText.spoken(sensorCounter.peaks?.lastOrNull()))
+        }
     }
 
     /**
@@ -6108,6 +6130,7 @@ class RecordViewModel(app: Application) : AndroidViewModel(app) {
                 liveReps = recordedReps.live,
                 // Null where a withhold dropped the tracker or none was fed (#302).
                 liveCountTrusted = tracker?.publishedCountTrusted,
+                livePeaks = sensorCounter.recordedPeaks,
                 side = side,
                 plannedSide = plannedSide,
                 tempoText = tempoText,

@@ -62,7 +62,8 @@ class SchemaExplosivePullCountContractTest {
                 "at the brake straight after the pull",
                 "every other lift but an explosive pull",
                 "3, 3, 2, 3 and 3",
-                "no hand count",
+                "three a set",
+                "missed one pull of set 3",
             ).forEach { assertTrue(it.lowercase() in text.lowercase(), "$name does not state: $it") }
         }
     }

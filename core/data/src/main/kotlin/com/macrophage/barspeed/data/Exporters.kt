@@ -3,6 +3,7 @@ package com.macrophage.barspeed.data
 import com.macrophage.barspeed.dsp.AccelArtefact
 import com.macrophage.barspeed.dsp.DeliveredRate
 import com.macrophage.barspeed.dsp.ImuCsv
+import com.macrophage.barspeed.dsp.LivePeak
 import com.macrophage.barspeed.dsp.RollExcursion
 import com.macrophage.barspeed.dsp.RomBound
 import com.macrophage.barspeed.dsp.SetAnalyzer
@@ -23,6 +24,7 @@ import com.macrophage.barspeed.model.HoldEndSource
 import com.macrophage.barspeed.model.HrSessionSummary
 import com.macrophage.barspeed.model.HrSetSummary
 import com.macrophage.barspeed.model.ImuSample
+import com.macrophage.barspeed.model.LivePeakExport
 import com.macrophage.barspeed.model.PhaseTallyExport
 import com.macrophage.barspeed.model.PrepWindow
 import com.macrophage.barspeed.model.RecordedTimeZone
@@ -536,6 +538,11 @@ class SessionExporter(
             },
             voiceCues = voiceCues,
             repMarks = repMarks,
+            // What an explosive pull's live readout showed per rep (1.28),
+            // read off the stored analysis like countTrusted and never
+            // recomputed; detailed export only, beside repMetrics, which is
+            // what it is published to be compared with.
+            livePeaks = analysis?.livePeaks?.takeIf { includeRepDetail && it.isNotEmpty() }?.map(::livePeakExport),
             // The stored rep count comes from the lifter or the voice guide; the
             // sensor segmenter is a separate opinion. Say so when they disagree
             // rather than letting a short per-rep array look like the whole set.
@@ -1019,6 +1026,22 @@ fun SetRecordEntity.guideRepsOf(kind: ExerciseKind?, guideCalls: Int?): Int? = R
  * counts. `runCatching` for the reason the session document's own rep-mark
  * decode gives: a mark is the least of what either document carries.
  */
+/**
+ * One stored [LivePeak] as published: velocity to the millimetre per second,
+ * power to a tenth of a watt and the spreads to a tenth of a percent, the
+ * resolution the readout itself cannot exceed.
+ */
+internal fun livePeakExport(peak: LivePeak): LivePeakExport = LivePeakExport(
+    rep = peak.rep,
+    peakVelMps = roundTo(peak.velocityMps, 1_000.0),
+    peakVelSpreadPct = peak.velocitySpreadPct?.let { roundTo(it, 10.0) },
+    peakPowerW = peak.powerW?.let { roundTo(it, 10.0) },
+    peakPowerSpreadPct = peak.powerSpreadPct?.let { roundTo(it, 10.0) },
+    units = peak.units,
+)
+
+private fun roundTo(value: Double, scale: Double): Double = Math.round(value * scale) / scale
+
 fun List<RawStreamEntity>.guideCalls(): Int? = firstOrNull { it.kind == RawStreamEntity.KIND_REPS }
     ?.let { stream -> runCatching { RepMarkCsv.decode(Gzip.decompress(stream.csvGzip)).size }.getOrNull() }
 

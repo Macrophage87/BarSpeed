@@ -3321,6 +3321,22 @@ data class SessionExport(
          * `DATABASE_VERSION` does NOT move, and the plan schema is untouched.
          * PINNED by `SchemaSquatLockoutContractTest` and, for the explosive
          * pull, `SchemaExplosivePullCountContractTest`.
+         *
+         * FURTHER 1.28 ENTRY (explosive pull live peaks): from v0.2.3 an
+         * explosive pull the sensor counts shows each rep's peak bar power
+         * and peak velocity live, the mean of the units that saw it with
+         * their disagreement as +/- percent (owner, 2026-12-04: "Show a mean
+         * +/-% on it. We should have those numbers even if off."), publishes
+         * them as [SetExport.livePeaks] (detailed export only) and says each
+         * rep's power after its call, a `"1150 watts"` row on the cue track
+         * (owner, 2026-12-04: "include the live power figures. That way we
+         * can see how well they compare with post-hoc data"; "say the peak
+         * power number after each rep"). `livePeaks` is ADDED; nothing is
+         * removed, renamed or retyped. A FURTHER entry and not a mint: 1.28
+         * is unreleased. NOT RETROACTIVE: stored inside the set's analysis
+         * blob, so `DATABASE_VERSION` does NOT move, and nothing recomputes
+         * it. The plan schema is untouched. PINNED by
+         * `SchemaLivePeaksContractTest`.
          */
         const val SCHEMA_VERSION = "1.28"
 
@@ -4392,6 +4408,25 @@ data class SetExport(
      */
     val repMarks: List<Long>? = null,
     /**
+     * What an explosive pull's live readout showed for each rep during the set
+     * (1.28, owner 2026-12-04): peak velocity and peak power, each the mean of
+     * the units that saw the rep with their disagreement beside it. Detailed
+     * export only, on [repMetrics]' terms. See the property's own description
+     * in `docs/schemas/session-export.schema.json`; [LivePeakExport] says what
+     * each key is.
+     *
+     * A SECOND MEASUREMENT, NOT A COPY. [repMetrics] is the batch segmenter's
+     * reading of the analysed unit after the set; this is the in-set meter's
+     * reading of every unit as the reps happened. They are published side by
+     * side to be compared, and nothing in the export reconciles them: `rep`
+     * here is a place in the live count, and [repMetrics]' order is the
+     * segmenter's, so the two line up only where both found the same reps.
+     *
+     * Absent on every set but an explosive pull the sensor counted, on such a
+     * set where no rep had a figure, and on every set recorded before v0.2.3.
+     */
+    val livePeaks: List<LivePeakExport>? = null,
+    /**
      * False when the sensor segmenter resolved a different number of reps than
      * the set records — the lifter or the voice guide counted something else —
      * or, from 1.26 (#246) on a `metronome` set whose stored reps carry their
@@ -5121,6 +5156,23 @@ data class SetSummaryExport(
      * re-runs the segmenter at export time.
      */
     @SerialName("noRepsReason") val noRepsReason: String? = null,
+)
+
+/** One rep of [SetExport.livePeaks]. */
+@Serializable
+data class LivePeakExport(
+    /** The rep's 1-based place in the set's live count, `+1 REP` taps included. */
+    @SerialName("rep") val rep: Int,
+    /** Mean over [units] of each unit's velocity gained over the rep's drive, m/s. */
+    @SerialName("peakVel_mps") val peakVelMps: Double,
+    /** Half the units' difference over their mean, x100; absent with one unit. */
+    @SerialName("peakVelSpread_pct") val peakVelSpreadPct: Double? = null,
+    /** Mean over [units] of each unit's peak bar power, W; absent with no bar load. */
+    @SerialName("peakPower_w") val peakPowerW: Double? = null,
+    /** [peakVelSpreadPct]'s rule over the units' powers. */
+    @SerialName("peakPowerSpread_pct") val peakPowerSpreadPct: Double? = null,
+    /** How many units saw the rep: 1 or 2. */
+    @SerialName("units") val units: Int,
 )
 
 @Serializable
