@@ -4409,7 +4409,7 @@ data class SetExport(
      */
     val repMarks: List<Long>? = null,
     /**
-     * What an explosive pull's live readout showed for each rep during the set
+     * An explosive pull's live meter figure for each rep as the set ended
      * (1.28, owner 2026-12-04): peak velocity and peak power, each the mean of
      * the units that saw the rep with their disagreement beside it. Detailed
      * export only, on [repMetrics]' terms. See the property's own description

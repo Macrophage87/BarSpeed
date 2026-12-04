@@ -71,9 +71,10 @@ data class LivePeak(
  * single-unit rep (set 4 rep 2) from 1.12 to 2.29 m/s. No reference device
  * says which is right, so it was not taken. A pull that does not start from
  * rest -- touch-and-go, or a bar re-pulled on its way down -- is the opposite
- * case: arresting the descent is positive drive-frame acceleration and opens
- * the same run the drive continues, so the figure adds the speed the bar was
- * lowered at and OVER-states. Nothing here measures how often. PEAK POWER is the
+ * case: where the acceleration stays above zero from the catch into the
+ * drive, arresting the descent opens the same run the drive continues, so
+ * the figure adds the speed the bar was lowered at and OVER-states. Nothing
+ * here measures how often. PEAK POWER is the
  * maximum over the same run of `m * (g + a) * v` -- the force on the bar times
  * its speed -- with `m` the set's bar load. This is bar power: the lifter's own
  * body mass is not in it, and on a bodyweight lift the caller passes no mass.
