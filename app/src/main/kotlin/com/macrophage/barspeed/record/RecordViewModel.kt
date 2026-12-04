@@ -17,12 +17,12 @@ import com.macrophage.barspeed.data.SetJournal
 import com.macrophage.barspeed.data.SetJournalHeader
 import com.macrophage.barspeed.data.SetJournalStore
 import com.macrophage.barspeed.dsp.CadencePlan
+import com.macrophage.barspeed.dsp.ExplosivePeak
+import com.macrophage.barspeed.dsp.ExplosivePeakMeter
 import com.macrophage.barspeed.dsp.HoldRelease
 import com.macrophage.barspeed.dsp.LiftDirection
 import com.macrophage.barspeed.dsp.LiveRepCounter
 import com.macrophage.barspeed.dsp.LiveRepCounters
-import com.macrophage.barspeed.dsp.ExplosivePeak
-import com.macrophage.barspeed.dsp.ExplosivePeakMeter
 import com.macrophage.barspeed.dsp.LiveRepFigures
 import com.macrophage.barspeed.dsp.LiveSetState
 import com.macrophage.barspeed.dsp.RepCall
