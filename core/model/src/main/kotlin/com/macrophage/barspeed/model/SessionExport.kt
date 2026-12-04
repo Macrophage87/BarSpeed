@@ -3308,14 +3308,19 @@ data class SessionExport(
          *
          * 1.28 (squat lockout count) MINTS NO KEY: from v0.2.3 a squat the
          * sensor counts is counted live by `LockoutRepCounter`, called at
-         * lockout, and every other sensor-counted lift by the full-cycle
-         * detector as before; the descriptions of `repsSource`, `liveReps`
+         * lockout, an explosive pull (an explosive lift that starts with
+         * its concentric) by `DriveImpulseCounter`, called at the brake
+         * straight after the pull, and every other sensor-counted lift by
+         * the full-cycle detector as before -- on the owner's 2026-12-04
+         * clean pulls the full-cycle detector read each pull's float as a
+         * dropped pull and called nothing; the descriptions of `repsSource`, `liveReps`
          * and `countTrusted`, and `PLAN_PROMPT`'s copy, say so. A MINT and
          * not a further 1.27 entry: v0.2.2 shipped 1.27. NOT RETROACTIVE: a
          * squat recorded by v0.1.55 to v0.2.2 keeps the full-cycle count it
          * was recorded with. No key is added, removed, renamed or retyped,
          * `DATABASE_VERSION` does NOT move, and the plan schema is untouched.
-         * PINNED by `SchemaSquatLockoutContractTest`.
+         * PINNED by `SchemaSquatLockoutContractTest` and, for the explosive
+         * pull, `SchemaExplosivePullCountContractTest`.
          */
         const val SCHEMA_VERSION = "1.28"
 
