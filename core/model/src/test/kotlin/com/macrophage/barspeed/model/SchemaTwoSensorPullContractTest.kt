@@ -39,6 +39,9 @@ class SchemaTwoSensorPullContractTest {
             javaClass.getResourceAsStream("/kotlin/com/macrophage/barspeed/ui/screens/GuideScreen.kt"),
         ) { "GuideScreen.kt is not on the test classpath - see the include filter in core/model/build.gradle.kts" }
             .readBytes().decodeToString()
+            .substringAfter("val PLAN_PROMPT =", missingDelimiterValue = "")
+            .substringBefore("\"\"\".trimIndent()", missingDelimiterValue = "")
+            .also { check(it.isNotBlank()) { "the PLAN_PROMPT literal was not found in GuideScreen.kt" } }
 
     @Test
     fun `the exporter writes 1_29, which the schema and the example carry, and 1_28 is still readable`() {

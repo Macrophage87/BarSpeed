@@ -4714,19 +4714,22 @@ private class SensorRepCounter {
     /**
      * Arm for a set the sensor counts, or DISARM for one it does not.
      *
-     * BOTH decisions come from `LiveRepCounters.forCounted`: whether a live
-     * counter runs on a set with this [RepCounter] at all, and which detector
-     * it is. A null result is a set with another counter, and it clears the
-     * figures as well as the counter -- a count left over from the last set
-     * would be read by [endSet]'s frozen write as this one's.
+     * `LiveRepCounters.bothUnits` decides first whether the set is counted
+     * from both units; where it is not, `LiveRepCounters.forCounted` decides
+     * whether a live counter runs on a set with this [RepCounter] at all, and
+     * which detector it is. Both come through `LiveRepCounters.forSet`, which
+     * is pinned never to return both. Both null is a set with another counter,
+     * and it clears the figures as well as the counter -- a count left over
+     * from the last set would be read by [endSet]'s frozen write as this one's.
      *
      * [direction] is passed on every set, counted or not. It is the geometry the
      * tracker beside this was built from, so a counter that does get built reads
      * the same lift; on a set nothing counts it is simply unused.
      */
     fun begin(setCounter: RepCounter, direction: LiftDirection, barMassKg: Double?) {
-        bothUnits = LiveRepCounters.bothUnits(setCounter, direction, barMassKg)
-        counter = if (bothUnits != null) null else LiveRepCounters.forCounted(setCounter, direction)
+        val counters = LiveRepCounters.forSet(setCounter, direction, barMassKg)
+        bothUnits = counters.bothUnits
+        counter = counters.single
         called = 0
         correctionDelta = 0
         bars.clear()

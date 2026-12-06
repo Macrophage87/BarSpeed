@@ -25,9 +25,20 @@ import com.macrophage.barspeed.model.StartPhase
  *    has no rule for fails by name.
  * 3. A set whose export holds no stream for the armed unit's partner gets
  *    null in that unit's column. The armed unit's stream is required.
+ *    A set the replay cannot reproduce is not enrolled: one whose
+ *    `meta.json` has `sensorInverted` or `sensorOnStack` true, a
+ *    `travelRatio` other than 1.0 or a plane other than vertical, since the
+ *    fixture replays [CLEAN_PULL]'s declared geometry and from 1.29 a
+ *    mount-specific set ran one unit; and a 1.27 or 1.28 set with
+ *    `sensors.analysedFellBack`, where the live count crossed to the partner.
  * 4. Run `CleanPullFieldTest` with the four measured columns left at
- *    [UNMEASURED]; it fails naming what each set measured. Write those in, and
- *    add the session's provenance row to that KDoc.
+ *    [UNMEASURED]; it fails once, naming what every unmeasured set measured.
+ *    Write those in, and add the session's provenance row to that KDoc.
+ *    `WIDEST_PAIR_MS` and `CLOSEST_OWN_MS` are extremes over every session,
+ *    and `WIDEST_ARRIVAL_GAP_MS` too: a session can move them. Re-pin each
+ *    one it moves and say so in the commit body. A set whose fused count is
+ *    not its hand count is added by name to the expected list in
+ *    `the fused count against the owner's hand count`.
  *
  * The four measured columns are what the counters did at enrolment, not the
  * truth: a set whose fused count differs from its hand count is pinned as it

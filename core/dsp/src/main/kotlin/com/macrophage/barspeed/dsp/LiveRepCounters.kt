@@ -53,6 +53,25 @@ object LiveRepCounters {
             ?.let { of(it, direction, config) }
 
     /**
+     * A set's live counters: [bothUnits] where the set counts from both
+     * units, and otherwise [single], the one-stream counter -- never both,
+     * since both would count every rep twice. Both null is a set no live
+     * counter runs on.
+     */
+    data class ForSet(val single: LiveRepCounter?, val bothUnits: ExplosivePullCounter?)
+
+    /** [bothUnits] first; [forCounted] only where it is null. The one call `SensorRepCounter.begin` makes. */
+    fun forSet(
+        counter: RepCounter,
+        direction: LiftDirection,
+        massKg: Double?,
+        config: DspConfig = DspConfig(),
+    ): ForSet {
+        val both = bothUnits(counter, direction, massKg, config)
+        return ForSet(if (both != null) null else forCounted(counter, direction, config), both)
+    }
+
+    /**
      * The two-unit counter for a set counted by [counter], or null where the
      * set counts from one stream through [forCounted].
      *

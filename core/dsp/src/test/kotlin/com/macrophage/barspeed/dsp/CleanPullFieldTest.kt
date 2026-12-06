@@ -125,10 +125,12 @@ class CleanPullFieldTest {
     /**
      * Every enrolled set has its measured columns written in, and its files
      * are the files the row says: the armed unit's always, the partner's
-     * exactly where its column is not null.
+     * exactly where its column is not null. Every unmeasured set is named in
+     * one failure.
      */
     @Test
     fun `every enrolled set has its streams and its counts written in`() {
+        val unmeasured = mutableListOf<String>()
         each { session, set ->
             val armed = session.armedRole
             assertTrue(CleanPullCorpus.hasStream(set, armed), "${label(session, set)}: the armed unit's column is null")
@@ -140,13 +142,13 @@ class CleanPullFieldTest {
                 "${label(session, set)}: role $partner's file against its column (null means no stream)",
             )
             val measured = listOf(set.liveReplay, set.unitA, set.unitB, set.fused)
-            assertTrue(
-                CleanPullCorpus.UNMEASURED !in measured,
-                "${label(session, set)}: write in liveReplay=${liveReplay(session, set)}, " +
+            if (CleanPullCorpus.UNMEASURED in measured) {
+                unmeasured += "${label(session, set)}: write in liveReplay=${liveReplay(session, set)}, " +
                     "unitA=${alone(session, set, "a")}, unitB=${alone(session, set, "b")}, " +
-                    "fused=${fused(session, set).called}",
-            )
+                    "fused=${fused(session, set).called}"
+            }
         }
+        assertEquals(emptyList(), unmeasured, "sets with a measured column left UNMEASURED")
     }
 
     /**
@@ -240,16 +242,70 @@ class CleanPullFieldTest {
     fun `the coincidence window sits between the pair gap and the rep spacing`() {
         val pairs = mutableListOf<Long>()
         val own = mutableListOf<Long>()
-        each { session, set ->
-            val a = calls(DriveImpulseCounter(direction), session, set.set, "a").map { it.atTimestampMs }
-            val b = calls(DriveImpulseCounter(direction), session, set.set, "b").map { it.atTimestampMs }
-            listOf(a, b).forEach { unit -> own += unit.zipWithNext { x, y -> y - x } }
-            a.forEach { t -> b.minOfOrNull { abs(it - t) }?.takeIf { it < 1_000L }?.let(pairs::add) }
-        }
+        each { session, set -> spacing(session, set, pairs, own) }
         assertEquals(WIDEST_PAIR_MS, pairs.max(), "widest gap between the units' calls on one pull")
         assertEquals(CLOSEST_OWN_MS, own.min(), "closest two calls of one unit")
         assertTrue(WIDEST_PAIR_MS < ExplosivePullCounter.COINCIDENCE_MS)
         assertTrue(ExplosivePullCounter.COINCIDENCE_MS < CLOSEST_OWN_MS)
+    }
+
+    /**
+     * Adds [set]'s pair gaps and one-unit call spacings, reading only the
+     * roles the row says have a stream; pairs only where both do.
+     */
+    private fun spacing(session: Session, set: CleanPullSet, pairs: MutableList<Long>, own: MutableList<Long>) {
+        fun stamps(role: String) = if (CleanPullCorpus.hasStream(set, role)) {
+            calls(DriveImpulseCounter(direction), session, set.set, role).map { it.atTimestampMs }
+        } else {
+            null
+        }
+        val a = stamps("a")
+        val b = stamps("b")
+        listOfNotNull(a, b).forEach { unit -> own += unit.zipWithNext { x, y -> y - x } }
+        if (a != null && b != null) {
+            a.forEach { t -> b.minOfOrNull { abs(it - t) }?.takeIf { it < 1_000L }?.let(pairs::add) }
+        }
+    }
+
+    /**
+     * A row whose partner column is null runs on the armed unit alone: built
+     * here over 2026-12-04 set 5's role-b stream, which is committed, with
+     * role a declared absent. Not enrolled; it checks the null-partner path.
+     */
+    @Test
+    fun `a row with no partner stream runs on the armed unit alone`() {
+        val enrolled = CleanPullCorpus.SESSIONS.single { it.dir == "2026-12-04" }
+        val row = enrolled.sets.single { it.set == 5 }.copy(unitA = null)
+        val session = enrolled.copy(sets = listOf(row))
+        assertEquals(0, liveReplay(session, row), "the licence")
+        assertEquals(null, alone(session, row, "a"), "role a")
+        assertEquals(3, alone(session, row, "b"), "role b")
+        val counter = fused(session, row)
+        assertEquals(3, counter.called, "fused")
+        assertEquals(listOf(3, 0), counter.calledByUnit, "each unit's calls")
+        val pairs = mutableListOf<Long>()
+        val own = mutableListOf<Long>()
+        spacing(session, row, pairs, own)
+        assertEquals(emptyList(), pairs, "no pair gaps without a partner")
+        assertEquals(2, own.size, "role b's two spacings")
+    }
+
+    /**
+     * The longest gap between one unit's consecutive frames inside a set,
+     * over every enrolled stream, and the gap that restarts a unit sits above
+     * it.
+     */
+    @Test
+    fun `the restart gap sits above every enrolled stream's own arrival gaps`() {
+        var widest = 0L
+        each { session, set ->
+            listOf("a", "b").filter { CleanPullCorpus.hasStream(set, it) }.forEach { role ->
+                val stamps = CleanPullCorpus.stream(session, set.set, role).map { it.timestampMs }
+                widest = maxOf(widest, stamps.zipWithNext { x, y -> y - x }.max())
+            }
+        }
+        assertEquals(WIDEST_ARRIVAL_GAP_MS, widest, "widest arrival gap inside one stream")
+        assertTrue(WIDEST_ARRIVAL_GAP_MS < ExplosivePullCounter.GAP_RESTART_MS)
     }
 
     /**
@@ -270,25 +326,87 @@ class CleanPullFieldTest {
      * through the app's own construction.
      */
     @Test
-    fun `the count holds against a partner arriving late, until the lag passes the window`() {
+    fun `the count holds against lag between the units, until the lag passes the window`() {
         val session = CleanPullCorpus.SESSIONS.single { it.dir == "2026-12-04" }
         fun at(lagMs: Long) = session.sets.map { fused(session, it, partnerLagMs = lagMs).called }
-        listOf(300L, 700L, 900L).forEach { assertEquals(listOf(3, 3, 3, 3, 3), at(it), "partner $it ms late") }
+        listOf(300L, 700L, 900L, 959L).forEach { assertEquals(listOf(3, 3, 3, 3, 3), at(it), "partner $it ms late") }
+        assertEquals(listOf(4, 3, 3, 3, 3), at(960L), "partner 960 ms late")
         assertEquals(LAG_COUNTS_TWICE, at(LAG_PAST_WINDOW_MS), "partner $LAG_PAST_WINDOW_MS ms late")
+        listOf(-300L, -700L, -947L).forEach { assertEquals(listOf(3, 3, 3, 3, 3), at(it), "armed ${-it} ms late") }
+        assertEquals(listOf(3, 3, 4, 3, 3), at(-948L), "armed 948 ms late")
+        assertEquals(LAG_COUNTS_TWICE, at(-LAG_PAST_WINDOW_MS), "armed $LAG_PAST_WINDOW_MS ms late")
+    }
+
+    /**
+     * Each unit's run attaches to its own call, so the figures do not move
+     * with the lag between the units: every rep's velocity and unit count at
+     * these lags, both signs, equal those with none.
+     */
+    @Test
+    fun `the peak figures hold against lag between the units`() {
+        val session = CleanPullCorpus.SESSIONS.single { it.dir == "2026-12-04" }
+        fun figures(lagMs: Long) = session.sets.map { set ->
+            fused(session, set, partnerLagMs = lagMs).meter.figures.map { figure ->
+                figure?.let { Math.round(it.velocityMps * 1000) to it.units }
+            }
+        }
+        val still = figures(0L)
+        listOf(-700L, -300L, 200L, 300L, 700L, 900L).forEach { assertEquals(still, figures(it), "lag $it ms") }
+    }
+
+    /**
+     * A unit whose stream stops and resumes inside a set is restarted, and
+     * does not add reps: every cut of 0.5, 1.5 or 3 s from either unit,
+     * starting every 0.5 s from 0.5 s in, never counts more than the
+     * uncut set. Measured at this tree: with no restart, 85 of these 935
+     * cuts over-counted. Some cuts count fewer -- a rep only the cut unit
+     * called is lost with its frames -- and [CUTS_UNDER] pins how many.
+     */
+    @Test
+    fun `a unit's stream cut and resumed adds no rep`() {
+        val session = CleanPullCorpus.SESSIONS.single { it.dir == "2026-12-04" }
+        var cuts = 0
+        val over = mutableListOf<String>()
+        var under = 0
+        session.sets.forEach { set ->
+            for (unit in 0..1) {
+                val frames = CleanPullCorpus.interleaved(session, set)
+                val t0 = frames.first { it.first == unit }.second.timestampMs
+                val span = frames.last { it.first == unit }.second.timestampMs - t0
+                for (lenMs in listOf(500L, 1_500L, 3_000L)) {
+                    var fromMs = 500L
+                    while (fromMs + lenMs < span) {
+                        val cut = (t0 + fromMs) until (t0 + fromMs + lenMs)
+                        val counter = LiveRepCounters.bothUnits(RepCounter.SENSOR, direction, massKg = null)!!
+                        frames.filterNot { it.first == unit && it.second.timestampMs in cut }
+                            .forEach { (u, sample) -> counter.feed(u, sample) }
+                        cuts++
+                        if (counter.called > set.fused) {
+                            over += "set ${set.set} unit $unit $fromMs+$lenMs: ${counter.called}"
+                        }
+                        if (counter.called < set.fused) under++
+                        fromMs += 500L
+                    }
+                }
+            }
+        }
+        assertEquals(CUTS, cuts, "cuts tried")
+        assertEquals(emptyList(), over, "cuts that counted more than the uncut set")
+        assertEquals(CUTS_UNDER, under, "cuts that counted fewer")
     }
 
     /**
      * The peak meter has one entry per counted rep, so the figures on screen
      * line up with the count -- including set 3's middle pull, which role b
      * did not count and which v0.2.3, counting role b, gave no bar. How many
-     * units each figure is the mean of: two wherever both streams held a run.
+     * units each figure is the mean of: the units that called the rep.
      */
     @Test
     fun `the peak meter has one figure per counted rep`() {
         val session = CleanPullCorpus.SESSIONS.single { it.dir == "2026-12-04" }
         val units = session.sets.map { set -> fused(session, set).meter.figures.map { it?.units } }
         assertEquals(
-            listOf(listOf(2, 2, 2), listOf(2, 2, 2), listOf(2, 2, 2), listOf(2, 1, 2), listOf(2, 1, 1)),
+            listOf(listOf(2, 2, 2), listOf(2, 2, 2), listOf(2, 1, 2), listOf(2, 1, 2), listOf(2, 1, 1)),
             units,
             "units per figure, sets 1-5",
         )
@@ -298,6 +416,9 @@ class CleanPullFieldTest {
         const val WIDEST_PAIR_MS = 53L
         const val CLOSEST_OWN_MS = 2_636L
         const val LAG_PAST_WINDOW_MS = 1_100L
+        const val WIDEST_ARRIVAL_GAP_MS = 91L
+        const val CUTS = 935
+        const val CUTS_UNDER = 128
         val LAG_COUNTS_TWICE = listOf(6, 6, 5, 5, 4)
     }
 }

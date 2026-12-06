@@ -114,7 +114,16 @@ class ExplosivePeakMeter(
     private val driveSign = direction.sensorToLifter * direction.concentricSign
     private val units = List(UNIT_COUNT) { UnitMeter(StreamingSetTracker.forLift(direction, config)) }
 
-    private class Bar(val atMs: Long?, val fromSensor: Boolean)
+    /**
+     * One rep. [sensorRep] is its place among the sensor's calls, null on a
+     * tap; [unitAtMs] is, per unit, the stamp of that unit's own call on this
+     * rep where [onUnitCall] has said one. Where no unit's call has been said,
+     * each unit's run is looked for around [atMs]; where any has, only the
+     * units that called the rep contribute, each around its own call.
+     */
+    private class Bar(val atMs: Long?, val fromSensor: Boolean, val sensorRep: Int? = null) {
+        val unitAtMs = arrayOfNulls<Long>(UNIT_COUNT)
+    }
 
     private val bars = mutableListOf<Bar>()
     private var sensorCalls = 0
@@ -123,7 +132,7 @@ class ExplosivePeakMeter(
     val figures: List<ExplosivePeak?>
         get() {
             val claimed = Array(UNIT_COUNT) { Long.MIN_VALUE }
-            return bars.map { bar -> bar.atMs?.let { figureAt(it, claimed) } }
+            return bars.map { bar -> bar.atMs?.let { figureAt(bar, it, claimed) } }
         }
 
     /**
@@ -181,8 +190,23 @@ class ExplosivePeakMeter(
             sensorCalls++
         }
         if (count <= sensorCalls) return
-        bars += Bar(atMs, fromSensor = true)
+        bars += Bar(atMs, fromSensor = true, sensorRep = count)
         sensorCalls++
+    }
+
+    /**
+     * Unit [unit]'s own call on the sensor's rep [rep], at arrival stamp
+     * [atMs]: that unit's run for the rep is looked for around this stamp
+     * rather than around the counted call's. `ExplosivePullCounter` says it
+     * for both units' calls, the one that counted and the one paired with it.
+     */
+    internal fun onUnitCall(rep: Int, unit: Int, atMs: Long) {
+        bars.lastOrNull { it.sensorRep == rep }?.unitAtMs?.set(unit, atMs)
+    }
+
+    /** Unit [unit]'s stream restarted: its run in progress is dropped; runs already closed are kept. */
+    internal fun restartUnit(unit: Int) {
+        units[unit].restart()
     }
 
     /** One `+1 REP` tap: a rep with no figure. */
@@ -196,8 +220,10 @@ class ExplosivePeakMeter(
         sensorCalls = 0
     }
 
-    private fun figureAt(atMs: Long, claimed: Array<Long>): ExplosivePeak? {
+    private fun figureAt(bar: Bar, barAtMs: Long, claimed: Array<Long>): ExplosivePeak? {
         val runs = units.indices.mapNotNull { i ->
+            val ownCalls = bar.unitAtMs.any { it != null }
+            val atMs = bar.unitAtMs[i] ?: if (ownCalls) return@mapNotNull null else barAtMs
             units[i].runs
                 .filter { it.endMs > claimed[i] && it.endMs > atMs - LOOKBACK_MS && it.endMs <= atMs + SLACK_MS }
                 .maxByOrNull { it.peakMps }
@@ -238,6 +264,13 @@ class ExplosivePeakMeter(
             peakMps = 0.0
             peakW = 0.0
             return kept
+        }
+
+        fun restart() {
+            prevS = Double.NaN
+            v = 0.0
+            peakMps = 0.0
+            peakW = 0.0
         }
     }
 

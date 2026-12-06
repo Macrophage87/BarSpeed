@@ -207,6 +207,34 @@ class LiveRepCountersTest {
         }
     }
 
+    /**
+     * A set never gets both a one-stream counter and the two-unit one, which
+     * would count every rep twice: where [LiveRepCounters.bothUnits] arms,
+     * `single` is null, and everywhere else `single` is
+     * [LiveRepCounters.forCounted]'s answer.
+     */
+    @Test
+    fun `forSet never arms the one-stream counter beside the two-unit one`() {
+        val cleanPull = ExerciseDef("clean_pull", "Clean Pull", StartPhase.CONCENTRIC, ExerciseKind.EXPLOSIVE)
+        val lifts = listOf("clean", "snatch", "push_press", "back_squat", "deadlift", "bench_press")
+            .map { ExerciseDef.resolvedById(it) } + cleanPull + cleanPull.copy(sensorInverted = true)
+        for (lift in lifts) {
+            for (counter in RepCounter.entries) {
+                val direction = lift.liftDirection()
+                val set = LiveRepCounters.forSet(counter, direction, massKg = 60.0)
+                val both = LiveRepCounters.bothUnits(counter, direction, massKg = 60.0) != null
+                assertEquals(both, set.bothUnits != null, "${lift.id} $counter bothUnits")
+                if (both) {
+                    assertNull(set.single, "${lift.id} $counter")
+                } else {
+                    val single = LiveRepCounters.forCounted(counter, direction)
+                    assertEquals(single?.javaClass, set.single?.javaClass, "${lift.id} $counter single")
+                }
+            }
+        }
+        assertTrue(LiveRepCounters.forSet(RepCounter.SENSOR, cleanPull.liftDirection(), 60.0).bothUnits != null)
+    }
+
     private companion object {
         const val TEMPO_GUIDED_CAPTURES = 33
     }

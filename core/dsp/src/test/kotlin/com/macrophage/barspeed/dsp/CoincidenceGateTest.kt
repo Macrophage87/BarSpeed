@@ -10,7 +10,7 @@ import kotlin.test.assertEquals
 class CoincidenceGateTest {
     private fun admitted(windowMs: Long, vararg calls: Pair<Int, Long>): List<Boolean> {
         val gate = CoincidenceGate(windowMs)
-        return calls.map { (unit, atMs) -> gate.admit(unit, atMs) }
+        return calls.map { (unit, atMs) -> gate.admit(unit, atMs) == null }
     }
 
     @Test
@@ -50,5 +50,14 @@ class CoincidenceGateTest {
             listOf(true, false, true, true, false),
             admitted(500, 0 to 1_000L, 1 to 1_030L, 1 to 4_000L, 0 to 7_000L, 1 to 7_040L),
         )
+    }
+
+    /** A call that is the second view of a rep names the rep the other unit's call counted. */
+    @Test
+    fun `a paired call names the rep it pairs with`() {
+        val gate = CoincidenceGate(500)
+        assertEquals(null, gate.admit(0, 1_000L, rep = 1))
+        assertEquals(null, gate.admit(1, 4_000L, rep = 2))
+        assertEquals(2, gate.admit(0, 4_030L, rep = 3))
     }
 }
