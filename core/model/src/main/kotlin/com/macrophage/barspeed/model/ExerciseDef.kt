@@ -129,9 +129,13 @@ data class ExerciseDef(
      * turn it off for kettlebells") that those lifts count as v0.2.3 counted
      * them: one stream, no landing rule.
      *
-     * Read off the id, because no field says what the lifter holds: a
-     * kettlebell or dumbbell lift whose id names neither word is taken for a
-     * barbell, and the landing rule and both units run on it.
+     * Read off the id. The plan's `implement` key ("barbell", "dumbbell" or
+     * "other", `PlanExerciseDef.resolvedImplement`) does say what the lifter
+     * holds, but it is display-only and an omitted key resolves to "other", so
+     * it cannot tell an undeclared barbell from a kettlebell and is not read
+     * here: a kettlebell or dumbbell lift whose id names neither word is taken
+     * for a barbell, whatever its plan declares, and the landing rule and both
+     * units run on it.
      */
     val isBarbellPull: Boolean
         get() = isExplosivePull && NOT_BARBELL.none { tokens(id).name(it) }

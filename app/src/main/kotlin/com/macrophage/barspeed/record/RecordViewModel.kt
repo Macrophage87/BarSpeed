@@ -4678,8 +4678,8 @@ data class RecordState(
  * not reset at the switch; `sensors.analysedFellBack` on the exported row is
  * the only thing that says so.
  *
- * EXCEPT ON AN EXPLOSIVE PULL THAT DECLARES NO MOUNT, which counts from BOTH
- * units (owner, 2026-12-06): `LiveRepCounters.bothUnits` builds an
+ * EXCEPT ON A BARBELL'S EXPLOSIVE PULL THAT DECLARES NO MOUNT, which counts
+ * from BOTH units (owner, 2026-12-06): `LiveRepCounters.bothUnits` builds an
  * `ExplosivePullCounter`, [feedUnit] hands it every frame of each unit
  * whichever stream is latched, and [counter] stays null so the latched
  * stream counts nothing a second time. One unit streaming -- one armed, or
@@ -4738,8 +4738,8 @@ private class SensorRepCounter {
     }
 
     /**
-     * The two-unit counter of an explosive pull that declares no mount, or
-     * null; see the class KDoc. Where set, it owns [meter] and tells it of each
+     * The two-unit counter of a barbell's explosive pull that declares no
+     * mount, or null; see the class KDoc. Where set, it owns [meter] and tells it of each
      * counted rep itself.
      */
     private var bothUnits: ExplosivePullCounter? = null

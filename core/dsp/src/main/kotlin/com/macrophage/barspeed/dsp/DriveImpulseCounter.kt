@@ -53,8 +53,8 @@ import kotlin.math.max
  *   nothing else. That predicate reads the DECLARED geometry and excludes a
  *   lift declared stack-mounted, pulley-ratioed or horizontal; a machine set
  *   declared as free-weight vertical work at ratio 1 can still reach it.
- *   From v0.2.4 an explosive pull that declares no mount runs one of these on
- *   EACH unit, inside [ExplosivePullCounter], and counts a rep either calls.
+ *   From v0.2.4 a barbell's explosive pull that declares no mount runs one of
+ *   these on EACH unit, inside [ExplosivePullCounter], and counts a rep either calls.
  *
  * There is also no ROM term of any kind, so a short sharp jolt with no travel
  * -- a bar bumped on the rack -- is a rep to this class and is not one to
@@ -82,6 +82,8 @@ import kotlin.math.max
  * `CleanPullFieldTest` pins both. The owner resets every clean pull on the
  * floor ("No, always reset on the floor", 2026-12-06), so touch-and-go and
  * hang pulls are not supported by this rule rather than fixed in it.
+ * On a kettlebell or dumbbell pull (`LiftDirection.barbellPull` false)
+ * `LiveRepCounters` runs this with the landing rule off, as v0.2.3 did.
  *
  * ## The frame, which is the one thing easy to get wrong here
  *
