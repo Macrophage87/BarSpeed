@@ -65,7 +65,7 @@ class SchemaTwoSensorPullContractTest {
         listOf(
             "MINTS NO KEY",
             "from BOTH",
-            "within 0.5 s",
+            "within 1 s",
             "3, 3, 3, 3 and 3",
             "3, 3, 2, 3 and 3",
             "3, 3, 3, 2 and 1",
@@ -85,8 +85,10 @@ class SchemaTwoSensorPullContractTest {
                 "two sensors",
                 "no inversion",
                 "runs on BOTH",
-                "within 0.5 s",
+                "within 1 s",
                 "3 on all five sets",
+                "3, 3, 2, 3 and 3",
+                "3, 3, 3, 2 and 1",
                 "A spurious call on either sensor is a spurious rep",
             ).forEach { assertTrue(it.lowercase() in text.lowercase(), "$name does not state: $it") }
         }

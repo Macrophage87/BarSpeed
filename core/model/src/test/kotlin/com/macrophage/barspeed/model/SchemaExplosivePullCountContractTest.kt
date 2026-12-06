@@ -18,8 +18,8 @@ import kotlin.test.assertTrue
  *
  * WHERE 3, 3, 2, 3 AND 3 COME FROM: the owner's 2026-12-04 capture replayed
  * through v0.2.3's counter on the analysed unit. That was done outside the
- * repository when this entry was written; the capture is enrolled since
- * v0.2.4, and `CleanPullFieldTest` pins the figure as the analysed unit's
+ * repository when this entry was written; the capture was enrolled after
+ * v0.2.3 was cut, and `CleanPullFieldTest` pins the figure as the analysed unit's
  * own count (role b alone). This pins the prose.
  */
 class SchemaExplosivePullCountContractTest {

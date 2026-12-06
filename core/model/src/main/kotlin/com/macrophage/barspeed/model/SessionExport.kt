@@ -3343,7 +3343,7 @@ data class SessionExport(
          * explosive pull the sensor counts, on a bar carrying two sensors
          * with no inversion declared, is counted live from BOTH by
          * `ExplosivePullCounter` -- the drive-impulse detector on each, a rep
-         * counted when either calls one, a call within 0.5 s of the other
+         * counted when either calls one, a call within 1 s of the other
          * sensor's counted call the same pull (owner, 2026-12-06). Replayed
          * on the owner's 2026-12-04 clean pulls: 3 on all five sets, where
          * the analysed sensor alone called 3, 3, 2, 3 and 3 and the other 3,

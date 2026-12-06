@@ -14,9 +14,9 @@ import kotlin.test.assertTrue
  *
  * ## Provenance
  *
- * | session dir | export epoch | app | sets |
- * |---|---|---|---|
- * | `2026-12-04` | 2026-12-04T17:25:15.209Z | 0.2.2 | 1-5 |
+ * | session dir | export epoch | app | analysisSchemaVersion | sets |
+ * |---|---|---|---|---|
+ * | `2026-12-04` | 2026-12-04T17:25:15.209Z | 0.2.2 | 1.27 | 1-5 |
  *
  * The archive behind each row, by sha256: `2026-12-04`,
  * `22cf853e699d9395c9dbb90c674c3f731e8f545a65e05191c4a20928b201775d`.
@@ -45,13 +45,16 @@ import kotlin.test.assertTrue
  *
  * **The hand count is the owner's word, not the file**: three reps on every
  * set, relayed on 2026-12-06. The file cannot say it -- the live count was 0
- * and `reps` was stored as 0 on every set. Set 5's role-`a` stream stops
- * 3.7 s into a 13.1-s set, which `sensorsSilent` records as the link lost.
+ * and `reps` was stored as 0 on every set. Set 5's role-`a` stream ends
+ * 3.7 s after `startedAt_ms`, in a set of 13.2 s (`startedAt_ms` to
+ * `endedAt_ms`), and `sensorsSilent` records `a` as `notLinked`: no usable
+ * link as the set ended.
  *
  * ## What is pinned
  *
- * Per set, [CleanPullCorpus]'s columns: v0.2.2's rule on the armed unit (the
- * replay licence: it must reproduce `liveReps`), [DriveImpulseCounter] on each
+ * Per set, [CleanPullCorpus]'s columns: the recording build's rule on the
+ * armed unit (the replay licence: it must reproduce `liveReps`; v0.2.2's
+ * full-cycle rule on this session), [DriveImpulseCounter] on each
  * unit alone, and [ExplosivePullCounter] -- what the app builds for a
  * sensor-counted explosive pull -- on both. On 2026-12-04 role `b` alone
  * read 3, 3, 2, 3, 3 and role `a` alone 3, 3, 3, 2, 1; both read 3 on every
@@ -68,55 +71,94 @@ class CleanPullFieldTest {
     /** The calls [counter] makes over one unit's stream, through the app's own tracker. */
     private fun calls(counter: LiveRepCounter, session: Session, set: Int, role: String): List<RepCall.Speak> {
         val tracker = StreamingSetTracker.forLift(direction)
-        return CleanPullCorpus.stream(session, set, role).orEmpty()
+        return CleanPullCorpus.stream(session, set, role)
             .mapNotNull { counter.feed(tracker.feed(it), it.timestampMs) as? RepCall.Speak }
     }
 
     /** What the app builds for a sensor-counted clean pull, fed both units in arrival order. */
-    private fun fused(session: Session, set: Int, windowMs: Long? = null): ExplosivePullCounter {
+    private fun fused(
+        session: Session,
+        set: CleanPullSet,
+        windowMs: Long? = null,
+        partnerLagMs: Long = 0L,
+        counts: Boolean = true,
+    ): ExplosivePullCounter {
         val counter = if (windowMs == null) {
             LiveRepCounters.bothUnits(RepCounter.SENSOR, direction, massKg = null)
                 ?: error("a sensor-counted clean pull must count from both units")
         } else {
             ExplosivePullCounter(direction, massKg = null, windowMs = windowMs)
         }
-        CleanPullCorpus.interleaved(session, set).forEach { (unit, sample) -> counter.feed(unit, sample) }
+        CleanPullCorpus.interleaved(session, set, partnerLagMs).forEach { (unit, sample) ->
+            counter.feed(unit, sample, counts)
+        }
         return counter
     }
 
-    /** Every enrolled set has its measured columns written in; see `CleanPullCorpus`, "Adding a session". */
+    /**
+     * The count the recording build made live on the armed unit, by
+     * [Session.exportVersion]: 1.27 (v0.2.2) the full-cycle rule with its FALL
+     * rejection, 1.28 (v0.2.3) the drive-impulse counter on the armed unit
+     * alone, 1.29 both units. Each is built from its parts rather than through
+     * `LiveCounterPolicy`, so a change to which counter production selects does
+     * not move it; a change to the counters, `DspConfig`'s defaults or
+     * `StreamingSetTracker` does, and the licence reds if that moves a count
+     * off `liveReps`.
+     */
+    private fun liveReplay(session: Session, set: CleanPullSet): Int = when (session.exportVersion) {
+        "1.27" -> calls(
+            CycleRepCounter(direction.copy(explosivePull = false), CycleRule(DspConfig(), fallRejects = true)),
+            session,
+            set.set,
+            session.armedRole,
+        ).size
+        "1.28" -> calls(DriveImpulseCounter(direction), session, set.set, session.armedRole).size
+        "1.29" -> fused(session, set).called
+        else -> error("${session.dir}: no replay rule for analysisSchemaVersion ${session.exportVersion}")
+    }
+
+    private fun alone(session: Session, set: CleanPullSet, role: String): Int? {
+        if (!CleanPullCorpus.hasStream(set, role)) return null
+        return calls(DriveImpulseCounter(direction), session, set.set, role).size
+    }
+
+    /**
+     * Every enrolled set has its measured columns written in, and its files
+     * are the files the row says: the armed unit's always, the partner's
+     * exactly where its column is not null.
+     */
     @Test
-    fun `every enrolled set has its counts written in`() {
+    fun `every enrolled set has its streams and its counts written in`() {
         each { session, set ->
-            val measured = listOf(set.v022, set.unitA, set.unitB, set.fused)
+            val armed = session.armedRole
+            assertTrue(CleanPullCorpus.hasStream(set, armed), "${label(session, set)}: the armed unit's column is null")
+            CleanPullCorpus.stream(session, set.set, armed)
+            val partner = CleanPullCorpus.partnerOf(armed)
+            assertEquals(
+                CleanPullCorpus.hasStream(set, partner),
+                CleanPullCorpus.streamOrNull(session, set.set, partner) != null,
+                "${label(session, set)}: role $partner's file against its column (null means no stream)",
+            )
+            val measured = listOf(set.liveReplay, set.unitA, set.unitB, set.fused)
             assertTrue(
                 CleanPullCorpus.UNMEASURED !in measured,
-                "${label(session, set)}: write in v022=${v022(session, set.set)}, " +
-                    "unitA=${alone(session, set.set, "a")}, unitB=${alone(session, set.set, "b")}, " +
-                    "fused=${fused(session, set.set).called}",
+                "${label(session, set)}: write in liveReplay=${liveReplay(session, set)}, " +
+                    "unitA=${alone(session, set, "a")}, unitB=${alone(session, set, "b")}, " +
+                    "fused=${fused(session, set).called}",
             )
         }
     }
 
-    private fun v022(session: Session, set: Int): Int {
-        val v022 = CycleRepCounter(direction.copy(explosivePull = false), CycleRule(DspConfig(), fallRejects = true))
-        return calls(v022, session, set, session.armedRole).size
-    }
-
-    private fun alone(session: Session, set: Int, role: String): Int =
-        calls(DriveImpulseCounter(direction), session, set, role).size
-
     /**
-     * The replay licence: the full-cycle rule v0.2.2 ran on this lift, built by
-     * its parts so it does not follow production, calls the exported
-     * `liveReps` on the armed unit on every set. Without it the counts below
-     * are a model of the live path rather than a replay of it.
+     * The replay licence: the rule the recording build ran, replayed on the
+     * armed unit, calls the exported `liveReps` on every set. Without it the
+     * counts below are a model of the live path rather than a replay of it.
      */
     @Test
-    fun `replaying the armed unit under v0_2_2's rule reproduces liveReps`() {
+    fun `replaying the armed unit under the recording build's rule reproduces liveReps`() {
         each { session, set ->
-            assertEquals(set.liveReps, set.v022, "${label(session, set)}: the table's own v022 against liveReps")
-            assertEquals(set.v022, v022(session, set.set), label(session, set))
+            assertEquals(set.liveReps, set.liveReplay, "${label(session, set)}: the table's own liveReplay")
+            assertEquals(set.liveReplay, liveReplay(session, set), label(session, set))
         }
     }
 
@@ -124,8 +166,8 @@ class CleanPullFieldTest {
     @Test
     fun `each unit alone`() {
         each { session, set ->
-            assertEquals(set.unitA, alone(session, set.set, "a"), "${label(session, set)}: role a alone")
-            assertEquals(set.unitB, alone(session, set.set, "b"), "${label(session, set)}: role b alone")
+            assertEquals(set.unitA, alone(session, set, "a"), "${label(session, set)}: role a alone")
+            assertEquals(set.unitB, alone(session, set, "b"), "${label(session, set)}: role b alone")
         }
     }
 
@@ -133,24 +175,36 @@ class CleanPullFieldTest {
     @Test
     fun `both units`() {
         each { session, set ->
-            val counter = fused(session, set.set)
+            val counter = fused(session, set)
             assertEquals(set.fused, counter.called, "${label(session, set)}: fused")
+            val partner = CleanPullCorpus.partnerOf(session.armedRole)
             assertEquals(
-                listOf(set.armedAlone(session), set.partnerAlone(session)),
+                listOf(alone(session, set, session.armedRole), alone(session, set, partner) ?: 0),
                 counter.calledByUnit,
                 "${label(session, set)}: each unit's own calls inside the fused counter",
             )
         }
     }
 
-    private fun CleanPullSet.armedAlone(session: Session) = if (session.armedRole == "a") unitA else unitB
-
-    private fun CleanPullSet.partnerAlone(session: Session) = if (session.armedRole == "a") unitB else unitA
+    /**
+     * The voice gate: fed with `counts` false, as `RecordViewModel` feeds it on
+     * a set whose sensor voice does not run, nothing is counted and the meter
+     * makes no figure.
+     */
+    @Test
+    fun `fed with counts false nothing is counted`() {
+        val session = CleanPullCorpus.SESSIONS.single { it.dir == "2026-12-04" }
+        val counter = fused(session, session.sets.first(), counts = false)
+        assertEquals(0, counter.called, "called")
+        assertEquals(listOf(0, 0), counter.calledByUnit, "each unit's calls")
+        assertEquals(emptyList(), counter.meter.figures, "the meter's figures")
+    }
 
     /**
-     * Whether either unit alone gets every enrolled set right by the owner's
-     * hand count. On 2026-12-04 neither did: role b missed a pull of set 3 and
-     * role a one of set 4 and two of set 5.
+     * Compares the table's own columns and runs no counter; the stream-level
+     * pin is `each unit alone`. On 2026-12-04 neither unit's column matched
+     * the hand count on every set: role b counted 2 of set 3's three, and role
+     * a 2 of set 4's and 1 of set 5's, whose stream ended 3.7 s into the set.
      */
     @Test
     fun `neither unit alone matches the owner's hand count on every set`() {
@@ -186,13 +240,11 @@ class CleanPullFieldTest {
     fun `the coincidence window sits between the pair gap and the rep spacing`() {
         val pairs = mutableListOf<Long>()
         val own = mutableListOf<Long>()
-        CleanPullCorpus.SESSIONS.forEach { session ->
-            session.sets.forEach { set ->
-                val a = calls(DriveImpulseCounter(direction), session, set.set, "a").map { it.atTimestampMs }
-                val b = calls(DriveImpulseCounter(direction), session, set.set, "b").map { it.atTimestampMs }
-                listOf(a, b).forEach { unit -> own += unit.zipWithNext { x, y -> y - x } }
-                a.forEach { t -> b.minOfOrNull { abs(it - t) }?.takeIf { it < 1_000L }?.let(pairs::add) }
-            }
+        each { session, set ->
+            val a = calls(DriveImpulseCounter(direction), session, set.set, "a").map { it.atTimestampMs }
+            val b = calls(DriveImpulseCounter(direction), session, set.set, "b").map { it.atTimestampMs }
+            listOf(a, b).forEach { unit -> own += unit.zipWithNext { x, y -> y - x } }
+            a.forEach { t -> b.minOfOrNull { abs(it - t) }?.takeIf { it < 1_000L }?.let(pairs::add) }
         }
         assertEquals(WIDEST_PAIR_MS, pairs.max(), "widest gap between the units' calls on one pull")
         assertEquals(CLOSEST_OWN_MS, own.min(), "closest two calls of one unit")
@@ -208,20 +260,33 @@ class CleanPullFieldTest {
     @Test
     fun `without the window a pull both units saw counts twice`() {
         val session = CleanPullCorpus.SESSIONS.single { it.dir == "2026-12-04" }
-        assertEquals(listOf(6, 6, 5, 5, 4), session.sets.map { fused(session, it.set, windowMs = 0L).called }, "0 ms")
-        assertEquals(listOf(4, 3, 4, 3, 3), session.sets.map { fused(session, it.set, windowMs = 30L).called }, "30 ms")
+        assertEquals(listOf(6, 6, 5, 5, 4), session.sets.map { fused(session, it, windowMs = 0L).called }, "0 ms")
+        assertEquals(listOf(4, 3, 4, 3, 3), session.sets.map { fused(session, it, windowMs = 30L).called }, "30 ms")
+    }
+
+    /**
+     * The lag the gate tolerates: every partner frame stamped later by a fixed
+     * lag, as a link that delivers one unit behind the other would. Measured
+     * through the app's own construction.
+     */
+    @Test
+    fun `the count holds against a partner arriving late, until the lag passes the window`() {
+        val session = CleanPullCorpus.SESSIONS.single { it.dir == "2026-12-04" }
+        fun at(lagMs: Long) = session.sets.map { fused(session, it, partnerLagMs = lagMs).called }
+        listOf(300L, 700L, 900L).forEach { assertEquals(listOf(3, 3, 3, 3, 3), at(it), "partner $it ms late") }
+        assertEquals(LAG_COUNTS_TWICE, at(LAG_PAST_WINDOW_MS), "partner $LAG_PAST_WINDOW_MS ms late")
     }
 
     /**
      * The peak meter has one entry per counted rep, so the figures on screen
      * line up with the count -- including set 3's middle pull, which role b
-     * missed and which v0.2.3, counting role b, gave no bar. How many units
-     * each figure is the mean of: two wherever both streams held a run.
+     * did not count and which v0.2.3, counting role b, gave no bar. How many
+     * units each figure is the mean of: two wherever both streams held a run.
      */
     @Test
     fun `the peak meter has one figure per counted rep`() {
         val session = CleanPullCorpus.SESSIONS.single { it.dir == "2026-12-04" }
-        val units = session.sets.map { set -> fused(session, set.set).meter.figures.map { it?.units } }
+        val units = session.sets.map { set -> fused(session, set).meter.figures.map { it?.units } }
         assertEquals(
             listOf(listOf(2, 2, 2), listOf(2, 2, 2), listOf(2, 2, 2), listOf(2, 1, 2), listOf(2, 1, 1)),
             units,
@@ -232,5 +297,7 @@ class CleanPullFieldTest {
     private companion object {
         const val WIDEST_PAIR_MS = 53L
         const val CLOSEST_OWN_MS = 2_636L
+        const val LAG_PAST_WINDOW_MS = 1_100L
+        val LAG_COUNTS_TWICE = listOf(6, 6, 5, 5, 4)
     }
 }

@@ -69,6 +69,15 @@ internal class CoincidenceGate(private val windowMs: Long) {
  * the 2026-12-04 capture the closest two calls of one unit were 2.636 s
  * apart, and the two units' calls on one pull at most 53 ms apart.
  *
+ * The gate compares ARRIVAL stamps, so a pull is counted twice when one
+ * unit's frames reach the phone far enough behind the other's that its call
+ * lands outside the window. On the 2026-12-04 capture, replayed with every
+ * partner frame stamped later by a fixed lag, the count is 3 on every set up
+ * to 950 ms of lag, 4, 3, 3, 3 and 3 at 960 ms, and 6, 6, 5, 5 and 4 at
+ * 1100 ms: the pair gap the window absorbs is the 53 ms measured plus that
+ * lag. What lag a real link adds between two units has been measured on this
+ * one session only.
+ *
  * ## The geometry
  *
  * Both units are read under the ONE declared [direction]. That is right only
@@ -145,12 +154,12 @@ class ExplosivePullCounter(
     companion object {
         /**
          * How far apart, by arrival stamp, two units' calls may be and still be
-         * one pull, ms. Over nine times the widest gap measured between the
-         * units' calls on one pull of the 2026-12-04 capture (53 ms) and under
-         * a fifth of the closest two calls of one unit (2.636 s); chosen
-         * against that one session, not derived.
+         * one pull, ms. The widest gap measured between the units' calls on
+         * one pull of the 2026-12-04 capture was 53 ms and the closest two
+         * calls of one unit 2.636 s apart; chosen against that one session,
+         * not derived.
          */
-        const val COINCIDENCE_MS = 500L
+        const val COINCIDENCE_MS = 1_000L
 
         private const val UNITS = 2
     }

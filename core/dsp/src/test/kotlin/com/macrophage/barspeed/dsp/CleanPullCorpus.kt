@@ -15,13 +15,17 @@ import com.macrophage.barspeed.model.StartPhase
  *    `setNN_<exercise>_imu-a.csv` and `-imu-b.csv` into
  *    `core/dsp/src/test/resources/live-cleanpull/<session date>/` as
  *    `setNN-imu-a.csv` and `setNN-imu-b.csv` -- nothing else from the zip:
- *    no heart rate, no `meta.json`, no `session.json`. A set with one unit
- *    gets one file. A second session on one date takes a `-2` suffix on the
- *    directory.
+ *    no heart rate, no `meta.json`, no `session.json`. A second session on
+ *    one date takes a `-2` suffix on the directory.
  * 2. Add a [Session] below, every field read from that export's own
  *    `meta.json` except [CleanPullSet.handCount], which is the owner's word
  *    and says where it came from in the table in [CleanPullFieldTest]'s KDoc.
- * 3. Run `CleanPullFieldTest` with the four measured columns left at
+ *    [Session.exportVersion] is the sets' `analysisSchemaVersion`; it picks
+ *    the rule the replay licence runs, and a version [CleanPullFieldTest]
+ *    has no rule for fails by name.
+ * 3. A set whose export holds no stream for the armed unit's partner gets
+ *    null in that unit's column. The armed unit's stream is required.
+ * 4. Run `CleanPullFieldTest` with the four measured columns left at
  *    [UNMEASURED]; it fails naming what each set measured. Write those in, and
  *    add the session's provenance row to that KDoc.
  *
@@ -30,27 +34,33 @@ import com.macrophage.barspeed.model.StartPhase
  * is, and `the fused count against the owner's hand count` names it.
  */
 internal object CleanPullCorpus {
-    /** One enrolled set. [unitA], [unitB] and [fused] are counts, [v022] the v0.2.2 rule's replay. */
+    /**
+     * One enrolled set. [unitA], [unitB] and [fused] are counts, null in a
+     * unit's column where the export holds no stream for it; [liveReplay] is
+     * the recording build's rule replayed on the armed unit.
+     */
     data class CleanPullSet(
         val set: Int,
         val loadLb: Double,
         val handCount: Int,
         /** `liveReps` in the export's `meta.json`: what the app counted live on that build. */
         val liveReps: Int,
-        val v022: Int = UNMEASURED,
-        val unitA: Int = UNMEASURED,
-        val unitB: Int = UNMEASURED,
+        val liveReplay: Int = UNMEASURED,
+        val unitA: Int? = UNMEASURED,
+        val unitB: Int? = UNMEASURED,
         val fused: Int = UNMEASURED,
     )
 
     /**
      * One export. [dir] is the directory under `live-cleanpull/`; [armedRole] is
      * `meta.json`'s `analysedRole`, the unit the app fed its tracker from and
-     * so unit 0 of [ExplosivePullCounter].
+     * so unit 0 of [ExplosivePullCounter]. [appVersion] is provenance;
+     * [exportVersion] is the sets' `analysisSchemaVersion`.
      */
     data class Session(
         val dir: String,
         val appVersion: String,
+        val exportVersion: String,
         val armedRole: String,
         val sets: List<CleanPullSet>,
     )
@@ -65,34 +75,51 @@ internal object CleanPullCorpus {
         Session(
             dir = "2026-12-04",
             appVersion = "0.2.2",
+            exportVersion = "1.27",
             armedRole = "b",
             sets = listOf(
-                CleanPullSet(1, loadLb = 95.0, handCount = 3, liveReps = 0, v022 = 0, unitA = 3, unitB = 3, fused = 3),
-                CleanPullSet(2, loadLb = 115.0, handCount = 3, liveReps = 0, v022 = 0, unitA = 3, unitB = 3, fused = 3),
-                CleanPullSet(3, loadLb = 135.0, handCount = 3, liveReps = 0, v022 = 0, unitA = 3, unitB = 2, fused = 3),
-                CleanPullSet(4, loadLb = 155.0, handCount = 3, liveReps = 0, v022 = 0, unitA = 2, unitB = 3, fused = 3),
-                CleanPullSet(5, loadLb = 155.0, handCount = 3, liveReps = 0, v022 = 0, unitA = 1, unitB = 3, fused = 3),
+                CleanPullSet(1, 95.0, handCount = 3, liveReps = 0, liveReplay = 0, unitA = 3, unitB = 3, fused = 3),
+                CleanPullSet(2, 115.0, handCount = 3, liveReps = 0, liveReplay = 0, unitA = 3, unitB = 3, fused = 3),
+                CleanPullSet(3, 135.0, handCount = 3, liveReps = 0, liveReplay = 0, unitA = 3, unitB = 2, fused = 3),
+                CleanPullSet(4, 155.0, handCount = 3, liveReps = 0, liveReplay = 0, unitA = 2, unitB = 3, fused = 3),
+                CleanPullSet(5, 155.0, handCount = 3, liveReps = 0, liveReplay = 0, unitA = 1, unitB = 3, fused = 3),
             ),
         ),
     )
 
-    /** Unit [role]'s stream of [set], or null where the export holds none. */
-    fun stream(session: Session, set: Int, role: String): List<ImuSample>? = CleanPullCorpus::class.java
-        .getResourceAsStream("/live-cleanpull/${session.dir}/set%02d-imu-$role.csv".format(set))
+    private fun path(session: Session, set: Int, role: String) =
+        "/live-cleanpull/${session.dir}/set%02d-imu-$role.csv".format(set)
+
+    /** Unit [role]'s stream of [set]; fails naming the file where it is missing. */
+    fun stream(session: Session, set: Int, role: String): List<ImuSample> = streamOrNull(session, set, role)
+        ?: error("${session.dir} set $set: no stream at ${path(session, set, role)}")
+
+    /** Unit [role]'s stream of [set], or null where no such file is on the classpath. */
+    fun streamOrNull(session: Session, set: Int, role: String): List<ImuSample>? = CleanPullCorpus::class.java
+        .getResourceAsStream(path(session, set, role))
         ?.use { ImuCsv.decode(it.readBytes().decodeToString()) }
 
     /** The other role on a two-unit bar. */
     fun partnerOf(role: String): String = if (role == "a") "b" else "a"
+
+    /** Whether the row says the export holds a stream for [role]: false only where its column is null. */
+    fun hasStream(set: CleanPullSet, role: String): Boolean = (if (role == "a") set.unitA else set.unitB) != null
 
     /**
      * Both units' frames of [set] in arrival order, each tagged 0 for the
      * armed unit and 1 for its partner -- the order the two collectors hand
      * them to `RecordViewModel`, as near as the stamps say. Ties keep the armed
      * unit first; nothing records which arrived first within one millisecond.
+     * [partnerLagMs] is added to every partner stamp, for the lag tolerance.
      */
-    fun interleaved(session: Session, set: Int): List<Pair<Int, ImuSample>> {
-        val armed = stream(session, set, session.armedRole).orEmpty().map { 0 to it }
-        val partner = stream(session, set, partnerOf(session.armedRole)).orEmpty().map { 1 to it }
+    fun interleaved(session: Session, set: CleanPullSet, partnerLagMs: Long = 0L): List<Pair<Int, ImuSample>> {
+        val armed = stream(session, set.set, session.armedRole).map { 0 to it }
+        val partnerRole = partnerOf(session.armedRole)
+        val partner = if (hasStream(set, partnerRole)) {
+            stream(session, set.set, partnerRole).map { 1 to it.copy(timestampMs = it.timestampMs + partnerLagMs) }
+        } else {
+            emptyList()
+        }
         return (armed + partner).sortedWith(compareBy({ it.second.timestampMs }, { it.first }))
     }
 }

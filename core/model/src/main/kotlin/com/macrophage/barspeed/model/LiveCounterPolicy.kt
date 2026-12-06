@@ -242,9 +242,9 @@ object LiveCounterPolicy {
      * WHY (owner, 2026-12-06: the counter "should count from BOTH sensors").
      * On the owner's 2026-12-04 clean pulls, three a set by his count, the
      * analysed unit alone read 3, 3, 2, 3 and 3 and the other unit alone 3, 3,
-     * 3, 2 and 1 -- each missed a pull the other caught, and the other unit's
-     * stream stops 3.7 s into set 5. Counting a rep when either unit
-     * calls it, each pull once, reads 3 on all five (`CleanPullFieldTest`).
+     * 3, 2 and 1, the other unit's set-5 stream ending 3.7 s into the set.
+     * Counting a rep when either unit calls it, each pull once, reads 3 on all
+     * five (`CleanPullFieldTest`).
      *
      * [mountSpecific] is `LiftDirection.mountSpecific`: an inversion, a stack
      * mount or a pulley ratio. Both units are read under the one declared
