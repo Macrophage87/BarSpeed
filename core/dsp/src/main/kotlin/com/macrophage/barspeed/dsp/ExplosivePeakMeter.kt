@@ -96,6 +96,9 @@ data class LivePeak(
  * arrive in bursts. The live counter calls at a brake, and on the owner's
  * 2026-12-04 clean pulls, replayed, that came 0.1 to 0.3 s after the drive,
  * so the drive's run had closed and the catch's had not. Runs already given to an earlier bar are not reused.
+ * Once [ExplosivePullCounter] has said which unit counted the rep, that
+ * unit's window opens at its drive's start rather than [LOOKBACK_MS] before
+ * the call, and the other unit's run is the one paired with it: see `Bar`.
  *
  * Figures are worked out when read, so a bar whose second unit's run closes
  * after the call fills in once it does; [feed] says when that may have
@@ -117,15 +120,24 @@ class ExplosivePeakMeter(
     /**
      * One rep. [sensorRep] is its place among the sensor's calls, null on a
      * tap; [unitAtMs] is, per unit, the stamp of that unit's own call on this
-     * rep where [onUnitCall] has said one. Where no unit's call has been said,
-     * each unit's run is looked for around [atMs]; where any has, each unit
-     * that called is looked for around its own call, and a unit that has not
-     * called is given its run ending within [PAIR_RUN_MS] of a calling
-     * unit's while its call may still pair ([pairWindowMs] after [atMs]),
-     * and none after.
+     * rep where [onUnitCall] has said one, and [unitDriveFromMs] where that
+     * call's drive started on the same arrival clock. [countingUnit] is the unit whose call
+     * counted the rep, the first [onUnitCall] names.
+     *
+     * Where no unit's call has been said, each unit's run is looked for
+     * around [atMs]. Where one has, the counting unit's run is the fastest
+     * that ended after its drive started and up to [SLACK_MS] after its call
+     * -- so a run before the drive, a landing the counter did not arm on
+     * included, is not this rep's. The other unit's run is the fastest ending
+     * within [PAIR_RUN_MS] of the counting unit's: of where it ended while
+     * the other unit's call may still pair ([pairWindowMs] after [atMs]), of
+     * where it ended shifted by the two calls' offset once the other unit has
+     * called, and none if it never does.
      */
     private class Bar(val atMs: Long?, val fromSensor: Boolean, val sensorRep: Int? = null) {
         val unitAtMs = arrayOfNulls<Long>(UNIT_COUNT)
+        val unitDriveFromMs = arrayOfNulls<Long>(UNIT_COUNT)
+        var countingUnit: Int? = null
     }
 
     private val bars = mutableListOf<Bar>()
@@ -210,10 +222,16 @@ class ExplosivePeakMeter(
      * Unit [unit]'s own call on the sensor's rep [rep], at arrival stamp
      * [atMs]: that unit's run for the rep is looked for around this stamp
      * rather than around the counted call's. `ExplosivePullCounter` says it
-     * for both units' calls, the one that counted and the one paired with it.
+     * for both units' calls, the one that counted first and the one paired
+     * with it. [driveFromMs] is where the call's drive started, as an arrival
+     * stamp: the call's stamp less the drive's age on the unit's
+     * reconstructed clock. Null leaves the window at [LOOKBACK_MS].
      */
-    internal fun onUnitCall(rep: Int, unit: Int, atMs: Long) {
-        bars.lastOrNull { it.sensorRep == rep }?.unitAtMs?.set(unit, atMs)
+    internal fun onUnitCall(rep: Int, unit: Int, atMs: Long, driveFromMs: Long? = null) {
+        val bar = bars.lastOrNull { it.sensorRep == rep } ?: return
+        if (bar.countingUnit == null) bar.countingUnit = unit
+        bar.unitAtMs[unit] = atMs
+        bar.unitDriveFromMs[unit] = driveFromMs
     }
 
     /** Unit [unit]'s frames were judged lost: its run in progress is dropped; runs already closed are kept. */
@@ -237,23 +255,32 @@ class ExplosivePeakMeter(
             .filter { it.endMs > claimed[i] && it.endMs > fromMs && it.endMs <= toMs }
             .maxByOrNull { it.peakMps }
             ?.also { claimed[i] = it.endMs }
-        val ownCalls = bar.unitAtMs.any { it != null }
-        val chosen = units.indices.map { i ->
-            val own = bar.unitAtMs[i]
-            when {
-                own != null -> pick(i, own - LOOKBACK_MS, own + SLACK_MS)
-                !ownCalls -> pick(i, barAtMs - LOOKBACK_MS, barAtMs + SLACK_MS)
+        val counting = bar.countingUnit
+        val runs = if (counting == null) {
+            units.indices.mapNotNull { pick(it, barAtMs - LOOKBACK_MS, barAtMs + SLACK_MS) }
+        } else {
+            val countingAtMs = checkNotNull(bar.unitAtMs[counting])
+            val fromMs = bar.unitDriveFromMs[counting] ?: (countingAtMs - LOOKBACK_MS)
+            val anchor = pick(counting, fromMs, countingAtMs + SLACK_MS)
+            val other = UNIT_COUNT - 1 - counting
+            val otherAtMs = bar.unitAtMs[other]
+            val partner = when {
+                anchor == null -> null
+                otherAtMs != null -> pairedRun(other, anchor.endMs + (otherAtMs - countingAtMs), ::pick)
+                latestMs - barAtMs <= pairWindowMs -> pairedRun(other, anchor.endMs, ::pick)
                 else -> null
             }
-        }.toMutableList()
-        val anchorMs = chosen.firstNotNullOfOrNull { it?.endMs }
-        if (anchorMs != null && latestMs - barAtMs <= pairWindowMs) {
-            units.indices.filter { bar.unitAtMs[it] == null && ownCalls }.forEach { i ->
-                chosen[i] = pick(i, anchorMs - PAIR_RUN_MS - 1, anchorMs + PAIR_RUN_MS)
-            }
+            listOfNotNull(anchor, partner)
         }
-        val runs = chosen.filterNotNull()
         if (runs.isEmpty()) return null
+        return peakOf(runs)
+    }
+
+    /** The other unit's run on the pull whose run ended at [anchorMs]. */
+    private fun pairedRun(unit: Int, anchorMs: Long, pick: (Int, Long, Long) -> Run?): Run? =
+        pick(unit, anchorMs - PAIR_RUN_MS - 1, anchorMs + PAIR_RUN_MS)
+
+    private fun peakOf(runs: List<Run>): ExplosivePeak {
         val powers = runs.mapNotNull { it.peakW }.takeIf { it.size == runs.size }
         return ExplosivePeak(
             velocityMps = runs.map { it.peakMps }.average(),
@@ -308,11 +335,13 @@ class ExplosivePeakMeter(
         const val SLACK_MS = 150L
 
         /**
-         * How far apart two units' runs on one pull may end and be averaged
-         * before the second unit has called, ms. On the 2026-12-04 capture
-         * the runs the recorded figures average ended at most 160 ms apart,
-         * and the spoken figure is pinned to hold within 100 ms of lag
-         * between the units; chosen against that one session, not derived.
+         * How far the other unit's run may end from the counting unit's and be
+         * averaged with it, ms; once both units have called, from the
+         * counting unit's run shifted by the calls' offset. On the 2026-12-04
+         * capture the runs the recorded figures average ended at most 160 ms
+         * apart; the spoken figure is pinned in `CleanPullFieldTest` against
+         * lag between the units. Chosen against the 2026-12-04 session, not
+         * derived.
          */
         const val PAIR_RUN_MS = 260L
 

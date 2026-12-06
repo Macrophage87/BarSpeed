@@ -70,9 +70,16 @@ import kotlin.math.max
  * against three a set. So a drive that starts within
  * [DspConfig.landingWindowS] of free fall -- the raw acceleration magnitude
  * under [DspConfig.landingFreeFallG] for [DspConfig.landingFreeFallMinS] --
- * is not armed. A lowering the lifter controls does not read as free fall;
- * a pull that starts within 0.65 s of the bar being dropped would be lost,
- * and none in either clean-pull capture did. `CleanPullFieldTest` pins it.
+ * is not armed. A lowering the lifter controls does not read as free fall,
+ * but the top of a pull often does: on both clean-pull captures 50 of 56
+ * counted calls, either unit alone, had free fall of 60 ms or more starting
+ * within 0.3 s either side of the call and ending 10 to 553 ms after it. So
+ * a pull whose drive starts within 0.65 s of the end of the previous pull's
+ * float, or of the bar being dropped, is not counted. Pulls closer than
+ * about 1 to 2 s apart, touch-and-go or from the hang, can be lost on a unit
+ * that read the float: spliced from the captures' own pulls 1.0 to 1.8 s
+ * apart, most sets lose pulls. Neither capture holds such a set.
+ * `CleanPullFieldTest` pins both.
  *
  * ## The frame, which is the one thing easy to get wrong here
  *

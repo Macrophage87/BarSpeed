@@ -22,7 +22,9 @@ import com.macrophage.barspeed.model.StartPhase
  *    and says where it came from in the table in [CleanPullFieldTest]'s KDoc.
  *    [Session.exportVersion] is the sets' `analysisSchemaVersion`; it picks
  *    the rule the replay licence runs, and a version [CleanPullFieldTest]
- *    has no rule for fails by name.
+ *    has no rule for fails by name. A 1.29 export from a build before
+ *    df445758 (no landing rule) is not replayed by this rule; 1.29 is
+ *    unreleased and was edited in place.
  * 3. A set whose export holds no stream for the armed unit's partner gets
  *    null in that unit's column. The armed unit's stream is required.
  *    A set the replay cannot reproduce is not enrolled: one whose

@@ -272,13 +272,14 @@ class ExplosivePullCounter(
         if (timestampMs < holdCallsUntilMs[unit]) return RepCall.Hold
         unitCalls[unit]++
         val pairedRep = gate.admit(unit, own.atTimestampMs, called + 1)
+        val driveFromMs = own.drive?.let { timestampMs - ((live.elapsedS - it.startS) * MS_PER_S).toLong() }
         if (pairedRep != null) {
-            meter.onUnitCall(pairedRep, unit, own.atTimestampMs)
+            meter.onUnitCall(pairedRep, unit, own.atTimestampMs, driveFromMs)
             return RepCall.Hold
         }
         called++
         meter.onCall(called, own.atTimestampMs)
-        meter.onUnitCall(called, unit, own.atTimestampMs)
+        meter.onUnitCall(called, unit, own.atTimestampMs, driveFromMs)
         return RepCall.Speak(called, own.atTimestampMs, own.drive)
     }
 
@@ -310,6 +311,7 @@ class ExplosivePullCounter(
         internal const val HOLD_AFTER_LOST_MS = 1_000L
 
         private const val NOMINAL_INTERVAL_MS = 10.0
+        private const val MS_PER_S = 1_000.0
         private const val RATE_SPAN_MS = 1_000L
 
         private const val UNITS = 2

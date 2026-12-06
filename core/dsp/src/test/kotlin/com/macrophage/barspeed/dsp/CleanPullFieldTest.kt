@@ -248,8 +248,9 @@ class CleanPullFieldTest {
 
     /**
      * Which enrolled sets the fused count gets wrong by the owner's hand count:
-     * none on 2026-12-04 or 2026-12-06. A later session that adds one is listed here by
-     * name rather than hidden in a band.
+     * none on 2026-12-04 or 2026-12-06, the two captures the landing rule was
+     * fitted on, so neither is held-out evidence for it. A later session that
+     * adds one is listed here by name rather than hidden in a band.
      */
     @Test
     fun `the fused count against the owner's hand count`() {
@@ -289,6 +290,85 @@ class CleanPullFieldTest {
         assertEquals(List(3) { List(5) { 3 } }, columns(bounced), "2026-12-06 with it")
         val still = CleanPullCorpus.SESSIONS.single { it.dir == "2026-12-04" }
         assertEquals(columns(still), without(still), "2026-12-04 with and without it")
+    }
+
+    /**
+     * Pulls closer together than either capture holds, made by splicing: each
+     * pull of a set, from `lead` ms before the earliest drive start of either
+     * unit's call on it to [SPLICE_AFTER_CALL_MS] after the call, joined end
+     * to end with the stamps closed up, so each pull keeps its own float.
+     * With no landing rule every spliced set counts its pulls but 2026-12-04
+     * set 3 at the shortest lead, which reads 2 of 3. With it most lose pulls,
+     * because the top of a pull reads as free fall and the next drive starts
+     * inside [DspConfig.landingWindowS] of it. Synthetic: no lifter pulled at
+     * these spacings.
+     */
+    @Test
+    fun `pulls spliced closer together are lost to the landing rule`() {
+        for ((leadMs, pin) in SPLICED) {
+            val (spacing, counts) = pin
+            val spliced = CleanPullCorpus.SESSIONS.flatMap { session ->
+                session.sets.map { spliced(session, it, leadMs) }
+            }
+            val gaps = spliced.flatMap { (_, callsMs) -> callsMs.zipWithNext { a, b -> b - a } }
+            assertEquals(spacing, gaps.min()..gaps.max(), "lead $leadMs: call spacing, ms")
+            fun counted(config: DspConfig) = spliced.map { (frames, _) ->
+                val counter = ExplosivePullCounter(direction, massKg = null, config = config)
+                frames.forEach { (u, sample) -> counter.feed(u, sample) }
+                counter.called
+            }
+            assertEquals(spliced.map { it.second.size }, counts.first, "lead $leadMs: pulls spliced")
+            assertEquals(counts.second, counted(NO_LANDING_RULE), "lead $leadMs: no landing rule")
+            assertEquals(counts.third, counted(DspConfig()), "lead $leadMs: the landing rule")
+        }
+    }
+
+    /** One unit's calls under [DspConfig]'s defaults: (call stamp, stamp of the frame its drive started on). */
+    private fun callsWithDrive(stream: List<ImuSample>): List<Pair<Long, Long>> {
+        val tracker = StreamingSetTracker.forLift(direction)
+        val counter = DriveImpulseCounter(direction)
+        val elapsed = mutableListOf<Double>()
+        return stream.mapNotNull { sample ->
+            val live = tracker.feed(sample)
+            elapsed += live.elapsedS
+            val call = counter.feed(live, sample.timestampMs) as? RepCall.Speak ?: return@mapNotNull null
+            val startS = checkNotNull(call.drive).startS
+            sample.timestampMs to stream[elapsed.indexOfFirst { it >= startS }].timestampMs
+        }
+    }
+
+    /** [set]'s pulls spliced as `pulls spliced closer together` says, and each pull's call stamp in the splice. */
+    private fun spliced(
+        session: Session,
+        set: CleanPullSet,
+        leadMs: Long,
+    ): Pair<List<Pair<Int, ImuSample>>, List<Long>> {
+        val frames = CleanPullCorpus.interleaved(session, set)
+        val calls = frames.groupBy({ it.first }, { it.second }).values
+            .flatMap(::callsWithDrive)
+            .sortedBy { it.first }
+        val pulls = mutableListOf<Pair<Long, Long>>()
+        for ((callMs, driveMs) in calls) {
+            val last = pulls.lastOrNull()
+            if (last != null && callMs - last.first <= WIDEST_PAIR_MS) {
+                pulls[pulls.lastIndex] = last.first to minOf(last.second, driveMs)
+            } else {
+                pulls += callMs to driveMs
+            }
+        }
+        val start = frames.first().second.timestampMs
+        val cuts = listOf(start to pulls.first().second - leadMs) +
+            pulls.map { (callMs, driveMs) -> driveMs - leadMs to callMs + SPLICE_AFTER_CALL_MS }
+        val out = mutableListOf<Pair<Int, ImuSample>>()
+        val callsMs = mutableListOf<Long>()
+        var cursor = start
+        cuts.forEachIndexed { i, (fromMs, toMs) ->
+            frames.filter { it.second.timestampMs in fromMs until toMs }
+                .forEach { (u, x) -> out += u to x.copy(timestampMs = cursor + x.timestampMs - fromMs) }
+            if (i > 0) callsMs += cursor + pulls[i - 1].first - fromMs
+            cursor += toMs - fromMs
+        }
+        return out to callsMs
     }
 
     /**
@@ -412,15 +492,16 @@ class CleanPullFieldTest {
 
     /**
      * Each unit's run attaches to its own call, so the figures do not move
-     * with the lag between the units: every rep's velocity and unit count at
-     * these lags, both signs, equal those with none.
+     * with the lag between the units: on both captures, every rep's velocity
+     * and unit count at these lags, both signs, equal those with none.
      */
     @Test
     fun `the peak figures hold against lag between the units`() {
-        val session = CleanPullCorpus.SESSIONS.single { it.dir == "2026-12-04" }
-        fun figures(lagMs: Long) = session.sets.map { set ->
-            fused(session, set, partnerLagMs = lagMs).meter.figures.map { figure ->
-                figure?.let { Math.round(it.velocityMps * 1000) to it.units }
+        fun figures(lagMs: Long) = CleanPullCorpus.SESSIONS.flatMap { session ->
+            session.sets.map { set ->
+                fused(session, set, partnerLagMs = lagMs).meter.figures.map { figure ->
+                    figure?.let { Math.round(it.velocityMps * 1000) to it.units }
+                }
             }
         }
         val still = figures(0L)
@@ -538,22 +619,24 @@ class CleanPullFieldTest {
 
     /**
      * What the voice says after a rep call is the meter's figure for that rep
-     * at the call. Within 100 ms of lag between the units, on every rep both
-     * units called, it is the figure the set records. At every lag tried up
-     * to 700 ms either way it is inside the range of the units' own figures
-     * for that rep, the recorded mean plus and minus its spread, except the
-     * three [SPOKEN_OUTSIDE] names: at 700 ms the late unit's run of an
-     * earlier movement ends within [ExplosivePeakMeter.PAIR_RUN_MS] of the
-     * counting unit's, and is averaged in.
+     * at the call. On every rep both units called, on both captures, it is
+     * the figure the set records at 0, 20 and 50 ms of lag between the units;
+     * at 100 ms it is not on the four [SPOKEN_UNEQUAL] names, all on
+     * 2026-12-06.
+     * At every lag tried up to 700 ms either way the spoken figure is inside
+     * the range of the units' own figures for that rep, the recorded mean
+     * plus and minus its spread, except the three [SPOKEN_OUTSIDE] names: at
+     * 700 ms the late unit's run of an earlier movement ends within
+     * [ExplosivePeakMeter.PAIR_RUN_MS] of the counting unit's, and is
+     * averaged in.
      */
     @Test
     fun `the spoken power is the recorded figure, or within the units' own`() {
-        val session = CleanPullCorpus.SESSIONS.single { it.dir == "2026-12-04" }
         val outside = mutableListOf<String>()
         val unequal = mutableListOf<String>()
         var twoUnit = 0
         for (lagMs in listOf(0L, 20L, -20L, 50L, -50L, 100L, -100L, 200L, -200L, 300L, -300L, 700L, -700L)) {
-            session.sets.forEach { set ->
+            each { session, set ->
                 val counter = ExplosivePullCounter(direction, massKg = SPOKEN_MASS_KG)
                 val spoken = mutableListOf<ExplosivePeak?>()
                 CleanPullCorpus.interleaved(session, set, partnerLagMs = lagMs).forEach { (u, sample) ->
@@ -564,7 +647,7 @@ class CleanPullFieldTest {
                     val said = spoken[i]?.powerW
                     val mean = checkNotNull(recorded.powerW)
                     val spread = mean * checkNotNull(recorded.powerSpreadPct) / 100.0
-                    val where = "lag $lagMs set ${set.set} rep ${i + 1}: " +
+                    val where = "lag $lagMs ${label(session, set)} rep ${i + 1}: " +
                         "said ${said?.roundToLong()}, recorded ${mean.roundToLong()}"
                     if (abs(lagMs) <= 100L) {
                         twoUnit++
@@ -575,7 +658,7 @@ class CleanPullFieldTest {
             }
         }
         assertEquals(SPOKEN_TWO_UNIT_REPS, twoUnit, "two-unit reps within 100 ms of lag")
-        assertEquals(emptyList(), unequal, "spoken power not the recorded figure, within 100 ms of lag")
+        assertEquals(SPOKEN_UNEQUAL, unequal, "spoken power not the recorded figure, within 100 ms of lag")
         assertEquals(SPOKEN_OUTSIDE, outside, "spoken power outside the units' own figures")
     }
 
@@ -609,12 +692,29 @@ class CleanPullFieldTest {
         )
         val HELD_TO_BOUNDARY = mapOf("2026-12-04" to listOf(3, 3, 2, 3, 3), "2026-12-06" to listOf(3, 3, 3, 3, 3))
         const val DELAY_PLACEMENTS = 7119
+        const val SPLICE_AFTER_CALL_MS = 450L
+
+        /** Lead, ms, to (call spacing, ms; pulls, then counts with no landing rule and with it, per set). */
+        val SPLICED = mapOf(
+            50L to (
+                1041L..1309L to
+                    Triple(List(10) { 3 }, listOf(3, 3, 2, 3, 3, 3, 3, 3, 3, 3), listOf(1, 1, 2, 1, 1, 1, 1, 1, 2, 1))
+                ),
+            250L to (1241L..1509L to Triple(List(10) { 3 }, List(10) { 3 }, listOf(1, 2, 3, 1, 1, 2, 1, 1, 2, 1))),
+            500L to (1491L..1759L to Triple(List(10) { 3 }, List(10) { 3 }, listOf(3, 3, 3, 1, 3, 3, 1, 1, 2, 2))),
+        )
         const val SPOKEN_MASS_KG = 60.0
-        const val SPOKEN_TWO_UNIT_REPS = 77
+        const val SPOKEN_TWO_UNIT_REPS = 182
+        val SPOKEN_UNEQUAL = listOf(
+            "lag 100 2026-12-06 set 1 rep 1: said 4435, recorded 3013",
+            "lag 100 2026-12-06 set 1 rep 3: said 1315, recorded 1456",
+            "lag 100 2026-12-06 set 4 rep 3: said 709, recorded 606",
+            "lag -100 2026-12-06 set 1 rep 2: said 1304, recorded 1730",
+        )
         val SPOKEN_OUTSIDE = listOf(
-            "lag 700 set 4 rep 3: said 684, recorded 1101",
-            "lag 700 set 5 rep 1: said 993, recorded 917",
-            "lag -700 set 5 rep 1: said 1140, recorded 917",
+            "lag 700 2026-12-04 set 4 rep 3: said 684, recorded 1101",
+            "lag 700 2026-12-04 set 5 rep 1: said 993, recorded 917",
+            "lag -700 2026-12-04 set 5 rep 1: said 1140, recorded 917",
         )
         val LAG_COUNTS_TWICE = listOf(6, 6, 5, 5, 4)
     }

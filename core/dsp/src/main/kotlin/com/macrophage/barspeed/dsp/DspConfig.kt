@@ -234,8 +234,13 @@ data class DspConfig(
      * of 90 to 332 ms that ended 131 to 483 ms before its drive started,
      * with that drive's peak at 50 to 79 m/s^2. On both captures no call
      * from a counted pull had free fall of more than 30 ms within 600 ms
-     * before its drive; the longest anywhere before one was 91 ms, ending
-     * 846 ms before it. Chosen between those, not derived. A negative
+     * before its drive; the longest within 1 s before one was 91 ms, ending
+     * 846 ms before it, and the nearest of 60 ms or more 70 ms, ending
+     * 784 ms before a pull (2026-12-06 set 4, role b): 0.65 s sits between
+     * that and the latest landing's 483 ms. At 0.5 g the replay stays right
+     * on both captures, each unit alone and both, for windows from 0.41 to
+     * 0.78 s at every free-fall minimum from 0.04 to 0.09 s, and at none
+     * for 0.03 or 0.10 s. Chosen between those, not derived. A negative
      * [landingWindowS] turns the rule off: v0.2.3, which recorded the
      * 2026-12-06 capture, ran without it.
      */
