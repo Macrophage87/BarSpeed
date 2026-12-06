@@ -248,14 +248,20 @@ class DriveImpulseCandidateTest {
         // (2/3/1/3/3 on them) with its over-count 1 -> 2 -- set 5's 3 against
         // 2 completed -- and matched 137 -> 148; candidate (c), now the
         // production counter, 207 -> 222 (5/5/5/0/0) with its over-count
-        // unchanged at 23 and matched 184 -> 199.
+        // unchanged at 23 and matched 184 -> 199. The landing rule
+        // (DspConfig.landingWindowS, from the 2026-12-06 clean pulls) takes
+        // two calls off: 222 -> 220, one over-count on
+        // field-reardeltfly-s32-set06 (16 -> 15 against 12) and one counted
+        // rep on field-legcurl-1030-10rep (2 -> 1 against 10), a stack lift
+        // production does not arm this counter on. Over-count 23 -> 22,
+        // matched 199 -> 198.
         assertEquals(359, truthTotal, "reps the corpus truth set holds")
         assertEquals(150, shippedTotal, "reps the shipped live counter reports over them")
         assertEquals(2, shippedOver, "reps the shipped counter reports beyond a capture's truth")
-        assertEquals(222, candidateTotal, "reps candidate (c) reports")
-        assertEquals(23, candidateOver, "reps candidate (c) reports beyond a capture's truth")
+        assertEquals(220, candidateTotal, "reps candidate (c) reports")
+        assertEquals(22, candidateOver, "reps candidate (c) reports beyond a capture's truth")
         assertEquals(148, shippedMatched, "reps the shipped counter reports within a capture's truth")
-        assertEquals(199, candidateMatched, "reps candidate (c) reports within a capture's truth")
+        assertEquals(198, candidateMatched, "reps candidate (c) reports within a capture's truth")
         val collapse = listOf(
             "field-legcurl-1030-10rep",
             "field-legcurl-1030-12rep",
@@ -263,7 +269,7 @@ class DriveImpulseCandidateTest {
             "field-pullup-3010-8rep-s37-set09",
         )
         assertEquals(
-            listOf(10 to 2, 12 to 0, 8 to 0, 8 to 0),
+            listOf(10 to 1, 12 to 0, 8 to 0, 8 to 0),
             collapse.map { CandidateCorpus.truth(it).reps to candidate(it).size },
             "truth against candidate (c) on the captures it collapses on",
         )

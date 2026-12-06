@@ -75,6 +75,8 @@ class SchemaTwoSensorPullContractTest {
             "A MINT AND NOT A FURTHER 1.28 ENTRY",
             "NOT RETROACTIVE",
             "DATABASE_VERSION does NOT move",
+            "within 0.65 s of the bar's free fall",
+            "3, 5, 4, 4 and 4",
         ).forEach { assertTrue(it in entry, "the 1.29 entry does not state: $it") }
     }
 
@@ -93,6 +95,9 @@ class SchemaTwoSensorPullContractTest {
                 "3, 3, 2, 3 and 3",
                 "3, 3, 3, 2 and 1",
                 "A spurious call on either sensor is a spurious rep",
+                "A LANDING IS NOT A REP",
+                "within 0.65 s of the bar's free fall",
+                "3, 5, 4, 4 and 4",
             ).forEach { assertTrue(it.lowercase() in text.lowercase(), "$name does not state: $it") }
         }
     }

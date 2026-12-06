@@ -224,6 +224,25 @@ data class DspConfig(
      */
     val driveMaxGapS: Double = 1.0,
     /**
+     * [DriveImpulseCounter]'s landing rule: a drive that starts within
+     * [landingWindowS] of free fall -- the raw acceleration magnitude under
+     * [landingFreeFallG] for at least [landingFreeFallMinS] -- is the bar
+     * landing after it was let go, not a pull, and is not armed.
+     *
+     * Fitted on two clean-pull captures, `CleanPullFieldTest`'s. On
+     * 2026-12-06 every spurious call on either unit (11) followed free fall
+     * of 90 to 332 ms that ended 131 to 483 ms before its drive started,
+     * with that drive's peak at 50 to 79 m/s^2. On both captures no call
+     * from a counted pull had free fall of more than 30 ms within 600 ms
+     * before its drive; the longest anywhere before one was 91 ms, ending
+     * 846 ms before it. Chosen between those, not derived. A negative
+     * [landingWindowS] turns the rule off: v0.2.3, which recorded the
+     * 2026-12-06 capture, ran without it.
+     */
+    val landingFreeFallG: Double = 0.5,
+    val landingFreeFallMinS: Double = 0.06,
+    val landingWindowS: Double = 0.65,
+    /**
      * The run threshold on the smoothed drive-frame acceleration for
      * [CycleRepCounter], m/s^2: a drive or a brake is a stretch beyond +-this.
      *

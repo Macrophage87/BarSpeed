@@ -3347,7 +3347,11 @@ data class SessionExport(
          * sensor's counted call the same pull (owner, 2026-12-06). Replayed
          * on the owner's 2026-12-04 clean pulls: 3 on all five sets, where
          * the analysed sensor alone called 3, 3, 2, 3 and 3 and the other 3,
-         * 3, 3, 2 and 1 (`CleanPullFieldTest`). The descriptions of
+         * 3, 3, 2 and 1 (`CleanPullFieldTest`). A drive that starts within
+         * 0.65 s of the bar's free fall is a landing and is not counted
+         * (`DspConfig.landingWindowS`): on the owner's 2026-12-06 clean
+         * pulls, three a set by his count, v0.2.3 called 3, 5, 4, 4 and 4 off
+         * landings, and the rule replays 3 on all five. The descriptions of
          * `repsSource` and `liveReps`, and `PLAN_PROMPT`'s copy, say so. A
          * MINT and not a further 1.28 entry: v0.2.3 shipped 1.28. NOT
          * RETROACTIVE. No key is added, removed, renamed or retyped,

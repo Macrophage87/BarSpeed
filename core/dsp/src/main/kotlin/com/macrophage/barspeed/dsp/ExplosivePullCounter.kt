@@ -67,12 +67,16 @@ internal class CoincidenceGate(private val windowMs: Long) {
  *
  * A call EITHER unit makes is counted, so a spurious call on either unit is a
  * spurious rep: the union inherits both units' over-counts as well as
- * curing their misses. Nothing in the 2026-12-04 capture shows a spurious
- * call on either unit, and nothing here defends against one.
+ * curing their misses. On the 2026-12-06 capture each unit called the bar
+ * landing on the mat after some pulls, and both together read 4, 5, 4, 5
+ * and 5 against three a set; [DriveImpulseCounter]'s landing rule removes
+ * those, and both read 3 on every set of both captures. Nothing here
+ * defends against any other spurious call.
  *
  * Two genuine reps whose calls on different units land within [windowMs] of
  * each other are counted once. No touch-and-go set has been recorded; on the
- * 2026-12-04 capture the closest two calls of one unit were 2.636 s apart.
+ * 2026-12-04 and 2026-12-06 captures the closest two calls of one unit were
+ * 2.579 s apart.
  * Where pulls come within 1 s, a pull only one unit called followed by a
  * pull only the other called is counted once.
  *
@@ -98,13 +102,16 @@ internal class CoincidenceGate(private val windowMs: Long) {
  * (`sample_idx` is the app's own index), so this is the rule's guess from
  * the stamps.
  *
- * What it costs, replayed on the 2026-12-04 capture only, with frames cut
- * or held back by the replay rather than by a link: with 0.5, 1.5 or 3 s
- * cut from either unit at every 0.5 s, 7 of 935 cuts count more than the
- * uncut set and 75 fewer, where with no gap weighed 85 count more and 38
- * fewer, and 300b4cb6's restart on every gap, none more and 128 fewer.
- * Frames held back 350, 500 or 1000 ms and delivered together count as
- * with no gap weighed on every placement tried.
+ * What it costs, replayed on the two enrolled captures only, with frames
+ * cut or held back by the replay rather than by a link: with 0.5, 1.5 or
+ * 3 s cut from either unit at every 0.5 s, on 2026-12-04 7 of 935 cuts
+ * count more than the uncut set and 75 fewer, where with no gap weighed 50
+ * count more and 43 fewer; on 2026-12-06 5 of 1274 count more and none
+ * fewer, where with no gap weighed 66 count more. Before the landing rule
+ * the 2026-12-04 figures with no gap weighed were 85 and 38, and
+ * 300b4cb6's restart on every gap counted none more and 128 fewer. Frames
+ * held back 350, 500 or 1000 ms and delivered together count as with no
+ * gap weighed on every placement tried.
  *
  * ## The geometry
  *
@@ -279,9 +286,9 @@ class ExplosivePullCounter(
         /**
          * How far apart, by arrival stamp, two units' calls may be and still be
          * one pull, ms. The widest gap measured between the units' calls on
-         * one pull of the 2026-12-04 capture was 53 ms and the closest two
-         * calls of one unit 2.636 s apart; chosen against that one session,
-         * not derived.
+         * one pull of the 2026-12-04 capture was 53 ms, and the closest two
+         * calls of one unit on it and on 2026-12-06 2.579 s apart; chosen
+         * against the 2026-12-04 session, not derived.
          */
         const val COINCIDENCE_MS = 1_000L
 

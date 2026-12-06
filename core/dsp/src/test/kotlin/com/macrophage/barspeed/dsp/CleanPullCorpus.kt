@@ -98,6 +98,19 @@ internal object CleanPullCorpus {
                 CleanPullSet(5, 155.0, handCount = 3, liveReps = 0, liveReplay = 0, unitA = 1, unitB = 3, fused = 3),
             ),
         ),
+        Session(
+            dir = "2026-12-06",
+            appVersion = "0.2.3",
+            exportVersion = "1.28",
+            armedRole = "b",
+            sets = listOf(
+                CleanPullSet(1, 95.0, handCount = 3, liveReps = 3, liveReplay = 3, unitA = 3, unitB = 3, fused = 3),
+                CleanPullSet(2, 115.0, handCount = 3, liveReps = 5, liveReplay = 5, unitA = 3, unitB = 3, fused = 3),
+                CleanPullSet(3, 155.0, handCount = 3, liveReps = 4, liveReplay = 4, unitA = 3, unitB = 3, fused = 3),
+                CleanPullSet(4, 155.0, handCount = 3, liveReps = 4, liveReplay = 4, unitA = 3, unitB = 3, fused = 3),
+                CleanPullSet(5, 155.0, handCount = 3, liveReps = 4, liveReplay = 4, unitA = 3, unitB = 3, fused = 3),
+            ),
+        ),
     )
 
     private fun path(session: Session, set: Int, role: String) =

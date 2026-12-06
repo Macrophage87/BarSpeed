@@ -19,9 +19,11 @@ import kotlin.test.assertTrue
  * | session dir | export epoch | app | analysisSchemaVersion | sets |
  * |---|---|---|---|---|
  * | `2026-12-04` | 2026-12-04T17:25:15.209Z | 0.2.2 | 1.27 | 1-5 |
+ * | `2026-12-06` | 2026-12-06T12:13:34.560Z | 0.2.3 | 1.28 | 1-5 |
  *
  * The archive behind each row, by sha256: `2026-12-04`,
- * `22cf853e699d9395c9dbb90c674c3f731e8f545a65e05191c4a20928b201775d`.
+ * `22cf853e699d9395c9dbb90c674c3f731e8f545a65e05191c4a20928b201775d`;
+ * `2026-12-06`, `c5ae85d98931b2d0d3ea422a6714d624d0dc3855fd90df565d0021359e31c56d`.
  *
  * **2026-12-04.** Sensor WitMotion WT901BLECL, two units armed, roles `b`
  * and `a`, `analysedRole: "b"`. Enrolled with the owner's consent on
@@ -52,15 +54,39 @@ import kotlin.test.assertTrue
  * `endedAt_ms`), and `sensorsSilent` records `a` as `notLinked`: no usable
  * link as the set ended.
  *
+ * **2026-12-06.** Same sensor model, two units armed, roles `b` and `a`,
+ * `analysedRole: "b"`, no `sensors.analysedFellBack`. Committed under
+ * `live-cleanpull/2026-12-06/` the same way: byte copies of the ten
+ * `setNN_clean_pull_imu-{a,b}.csv`, sets 1-5, nothing else from the
+ * archive. Every field below is copied from its `meta.json`:
+ *
+ * | set | load kg (lb) | plannedReps | reps stored | repsSource | liveReps | samples b / a | other |
+ * |---|---|---|---|---|---|---|---|
+ * | 1 | 43.091275150953365 (95) | 3 | 3 | `sensor` | 3 | 2756 / 2752 | `warmup` |
+ * | 2 | 52.163122551154075 (115) | 3 | 5 | `sensor` | 5 | 2644 / 2644 | `warmup` |
+ * | 3 | 70.3068173515555 (155) | 3 | 4 | `sensor` | 4 | 1856 / 1856 | |
+ * | 4 | 70.3068173515555 (155) | 3 | 4 | `sensor` | 4 | 1536 / 1540 | |
+ * | 5 | 70.3068173515555 (155) | 3 | 4 | `sensor` | 4 | 2688 / 2692 | |
+ *
+ * Common to all five as on 2026-12-04, `workingReps` 3 on each. The owner
+ * reported the live count "sometimes counts bounces on the mat, leading to
+ * absurd numbers". **The hand count is the owner's word**: "3 each",
+ * relayed on 2026-12-06 -- three on every set, which `plannedReps` and
+ * `workingReps` also hold, where `liveReps` and `reps` hold 3, 5, 4, 4
+ * and 4.
+ *
  * ## What is pinned
  *
  * Per set, [CleanPullCorpus]'s columns: the recording build's rule on the
  * armed unit (the replay licence: it must reproduce `liveReps`; v0.2.2's
- * full-cycle rule on this session), [DriveImpulseCounter] on each
+ * full-cycle rule on 2026-12-04, v0.2.3's drive-impulse counter without the
+ * landing rule on 2026-12-06), [DriveImpulseCounter] on each
  * unit alone, and [ExplosivePullCounter] -- what the app builds for a
  * sensor-counted explosive pull -- on both. On 2026-12-04 role `b` alone
  * read 3, 3, 2, 3, 3 and role `a` alone 3, 3, 3, 2, 1; both read 3 on every
- * set.
+ * set. On 2026-12-06 both units alone read 3 on every set and both read 3,
+ * with [DriveImpulseCounter]'s landing rule; `the landing rule` pins what
+ * each read without it.
  */
 class CleanPullFieldTest {
     private val direction = CleanPullCorpus.CLEAN_PULL.liftDirection()
@@ -114,7 +140,7 @@ class CleanPullFieldTest {
             set.set,
             session.armedRole,
         ).size
-        "1.28" -> calls(DriveImpulseCounter(direction), session, set.set, session.armedRole).size
+        "1.28" -> calls(DriveImpulseCounter(direction, NO_LANDING_RULE), session, set.set, session.armedRole).size
         "1.29" -> fused(session, set).called
         else -> error("${session.dir}: no replay rule for analysisSchemaVersion ${session.exportVersion}")
     }
@@ -222,7 +248,7 @@ class CleanPullFieldTest {
 
     /**
      * Which enrolled sets the fused count gets wrong by the owner's hand count:
-     * none on 2026-12-04. A later session that adds one is listed here by
+     * none on 2026-12-04 or 2026-12-06. A later session that adds one is listed here by
      * name rather than hidden in a band.
      */
     @Test
@@ -234,9 +260,42 @@ class CleanPullFieldTest {
     }
 
     /**
-     * The window, measured. On one pull the two units' calls on 2026-12-04
-     * were at most [WIDEST_PAIR_MS] apart, and two calls of one unit at least
-     * [CLOSEST_OWN_MS]; [ExplosivePullCounter.COINCIDENCE_MS] sits between.
+     * The landing rule ([DspConfig.landingWindowS]). On 2026-12-06 the bar
+     * was let go after a pull, fell and landed on the mat, and the landing's
+     * spike read as a drive: without the rule role a alone read 4, 3, 4, 5, 5,
+     * role b alone 3, 5, 4, 4, 4 -- v0.2.3's live count -- and both 4, 5, 4,
+     * 5, 5. With it every one is 3, the corpus columns. On 2026-12-04 it
+     * moves no count.
+     */
+    @Test
+    fun `the landing rule removes the bar landing on the mat and nothing else here`() {
+        fun without(session: Session) = listOf(
+            session.sets.map { calls(DriveImpulseCounter(direction, NO_LANDING_RULE), session, it.set, "a").size },
+            session.sets.map { calls(DriveImpulseCounter(direction, NO_LANDING_RULE), session, it.set, "b").size },
+            session.sets.map { set ->
+                val counter = ExplosivePullCounter(direction, massKg = null, config = NO_LANDING_RULE)
+                CleanPullCorpus.interleaved(session, set).forEach { (u, sample) -> counter.feed(u, sample) }
+                counter.called
+            },
+        )
+        fun columns(session: Session) =
+            listOf(session.sets.map { it.unitA }, session.sets.map { it.unitB }, session.sets.map { it.fused })
+        val bounced = CleanPullCorpus.SESSIONS.single { it.dir == "2026-12-06" }
+        assertEquals(
+            listOf(listOf(4, 3, 4, 5, 5), listOf(3, 5, 4, 4, 4), listOf(4, 5, 4, 5, 5)),
+            without(bounced),
+            "2026-12-06 without the rule: role a, role b, both",
+        )
+        assertEquals(List(3) { List(5) { 3 } }, columns(bounced), "2026-12-06 with it")
+        val still = CleanPullCorpus.SESSIONS.single { it.dir == "2026-12-04" }
+        assertEquals(columns(still), without(still), "2026-12-04 with and without it")
+    }
+
+    /**
+     * The window, measured. Over every enrolled session, on one pull the two
+     * units' calls were at most [WIDEST_PAIR_MS] apart, and two calls of one
+     * unit at least [CLOSEST_OWN_MS] (2026-12-06, with the landing rule);
+     * [ExplosivePullCounter.COINCIDENCE_MS] sits between.
      * Read off the units alone: each of role a's calls against role b's
      * nearest call, where that is within 1 s.
      */
@@ -389,16 +448,15 @@ class CleanPullFieldTest {
      * Frames held back and delivered together, none lost, are judged late
      * and counted as if no gap had been weighed: held back 350, 500 or
      * 1000 ms on both units or on one, from 0.5 s into the set every
-     * 0.25 s, every placement counts what the counter with no gap check
-     * counts. So do the sets with every frame held to a 400 ms or 600 ms
-     * boundary, which 300b4cb6's restart counted 0 on.
+     * 0.25 s, on every enrolled set, every placement counts what the counter
+     * with no gap check counts. So do the sets with every frame held to a
+     * 400 ms or 600 ms boundary, which 300b4cb6's restart counted 0 on.
      */
     @Test
     fun `frames that arrive late are counted as if no gap were weighed`() {
-        val session = CleanPullCorpus.SESSIONS.single { it.dir == "2026-12-04" }
         var placements = 0
         val differ = mutableListOf<String>()
-        session.sets.forEach { set ->
+        each { session, set ->
             val frames = CleanPullCorpus.interleaved(session, set)
             val start = frames.first().second.timestampMs
             val span = frames.last().second.timestampMs - start
@@ -410,7 +468,9 @@ class CleanPullFieldTest {
                         val checked = counted(LiveRepCounters.bothUnits(RepCounter.SENSOR, direction, null)!!, moved)
                         val unchecked = counted(noGapCheck(), moved)
                         placements++
-                        if (checked != unchecked) differ += "set ${set.set} $units $fromMs+$lenMs: $checked, $unchecked"
+                        if (checked != unchecked) {
+                            differ += "${label(session, set)} $units $fromMs+$lenMs: $checked, $unchecked"
+                        }
                         fromMs += 250L
                     }
                 }
@@ -419,34 +479,37 @@ class CleanPullFieldTest {
         assertEquals(DELAY_PLACEMENTS, placements, "placements tried")
         assertEquals(emptyList(), differ, "placements the gap check counted differently")
         for (stepMs in listOf(400L, 600L)) {
-            val counts = session.sets.map { set ->
-                val held = CleanPullCorpus.interleaved(session, set)
-                    .map { (u, x) -> u to x.copy(timestampMs = (x.timestampMs + stepMs - 1) / stepMs * stepMs) }
-                    .sortedBy { it.second.timestampMs }
-                counted(LiveRepCounters.bothUnits(RepCounter.SENSOR, direction, null)!!, held) to
-                    counted(noGapCheck(), held)
+            val counts = CleanPullCorpus.SESSIONS.associate { session ->
+                session.dir to session.sets.map { set ->
+                    val held = CleanPullCorpus.interleaved(session, set)
+                        .map { (u, x) -> u to x.copy(timestampMs = (x.timestampMs + stepMs - 1) / stepMs * stepMs) }
+                        .sortedBy { it.second.timestampMs }
+                    counted(LiveRepCounters.bothUnits(RepCounter.SENSOR, direction, null)!!, held) to
+                        counted(noGapCheck(), held)
+                }
             }
-            assertEquals(counts.map { it.second }, counts.map { it.first }, "every frame held to $stepMs ms")
-            assertEquals(listOf(3, 3, 2, 3, 3), counts.map { it.first }, "every frame held to $stepMs ms")
+            assertEquals(
+                counts.mapValues { (_, v) -> v.map { it.second } },
+                counts.mapValues { (_, v) -> v.map { it.first } },
+                "every frame held to $stepMs ms",
+            )
+            assertEquals(HELD_TO_BOUNDARY, counts.mapValues { (_, v) -> v.map { it.first } }, "held to $stepMs ms")
         }
     }
 
     /**
      * Frames lost from one unit: every cut of 0.5, 1.5 or 3 s from either
-     * unit, from 0.5 s in every 0.5 s. Against the uncut count, [CUTS_OVER]
-     * count more and [CUTS_UNDER] fewer; with no gap check, 85 and 38.
+     * unit, from 0.5 s in every 0.5 s, on every enrolled set. [CUT_COUNTS]
+     * holds per session the cuts tried and how many count more and fewer
+     * than the uncut set, then the same with no gap check.
      */
     @Test
     fun `a unit's stream cut and resumed`() {
-        val session = CleanPullCorpus.SESSIONS.single { it.dir == "2026-12-04" }
-        var cuts = 0
-        var over = 0
-        var under = 0
-        var overUnchecked = 0
-        var underUnchecked = 0
-        session.sets.forEach { set ->
+        val measured = CleanPullCorpus.SESSIONS.associate { session -> session.dir to IntArray(5) }
+        each { session, set ->
+            val tally = measured.getValue(session.dir)
             val frames = CleanPullCorpus.interleaved(session, set)
-            for (unit in 0..1) {
+            for (unit in (0..1).filter { u -> frames.any { it.first == u } }) {
                 val t0 = frames.first { it.first == unit }.second.timestampMs
                 val span = frames.last { it.first == unit }.second.timestampMs - t0
                 for (lenMs in listOf(500L, 1_500L, 3_000L)) {
@@ -456,19 +519,21 @@ class CleanPullFieldTest {
                         val kept = frames.filterNot { it.first == unit && it.second.timestampMs in cut }
                         val checked = counted(LiveRepCounters.bothUnits(RepCounter.SENSOR, direction, null)!!, kept)
                         val unchecked = counted(noGapCheck(), kept)
-                        cuts++
-                        if (checked > set.fused) over++
-                        if (checked < set.fused) under++
-                        if (unchecked > set.fused) overUnchecked++
-                        if (unchecked < set.fused) underUnchecked++
+                        tally[0]++
+                        if (checked > set.fused) tally[1]++
+                        if (checked < set.fused) tally[2]++
+                        if (unchecked > set.fused) tally[3]++
+                        if (unchecked < set.fused) tally[4]++
                         fromMs += 500L
                     }
                 }
             }
         }
-        assertEquals(CUTS, cuts, "cuts tried")
-        assertEquals(CUTS_OVER to CUTS_UNDER, over to under, "cuts that counted more, fewer")
-        assertEquals(85 to 38, overUnchecked to underUnchecked, "the same with no gap check")
+        assertEquals(
+            CUT_COUNTS,
+            measured.mapValues { it.value.toList() },
+            "per session: cuts, more, fewer; more, fewer with no gap check",
+        )
     }
 
     /**
@@ -532,15 +597,18 @@ class CleanPullFieldTest {
     }
 
     private companion object {
+        val NO_LANDING_RULE = DspConfig(landingWindowS = -1.0)
         const val WIDEST_PAIR_MS = 53L
-        const val CLOSEST_OWN_MS = 2_636L
+        const val CLOSEST_OWN_MS = 2_579L
         const val LAG_PAST_WINDOW_MS = 1_100L
         const val WIDEST_ARRIVAL_GAP_MS = 91L
         val GAPPED_STREAMS = emptyList<String>()
-        const val CUTS = 935
-        const val CUTS_OVER = 7
-        const val CUTS_UNDER = 75
-        const val DELAY_PLACEMENTS = 3141
+        val CUT_COUNTS = mapOf(
+            "2026-12-04" to listOf(935, 7, 75, 50, 43),
+            "2026-12-06" to listOf(1274, 5, 0, 66, 0),
+        )
+        val HELD_TO_BOUNDARY = mapOf("2026-12-04" to listOf(3, 3, 2, 3, 3), "2026-12-06" to listOf(3, 3, 3, 3, 3))
+        const val DELAY_PLACEMENTS = 7119
         const val SPOKEN_MASS_KG = 60.0
         const val SPOKEN_TWO_UNIT_REPS = 77
         val SPOKEN_OUTSIDE = listOf(

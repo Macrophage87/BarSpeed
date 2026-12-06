@@ -61,6 +61,19 @@ import kotlin.math.max
  * `LiveRepCaller`. Nothing in field-43 exercises that and nothing here defends
  * against it.
  *
+ * ## A landing is not a drive
+ *
+ * A bar let go after a pull falls freely and stops on the floor, and the
+ * stop is a large upward acceleration with a brake after it: a drive and a
+ * brake to the rule above. On the owner's 2026-12-06 clean pulls, recorded
+ * by v0.2.3 with this class on the armed unit, that called 3, 5, 4, 4 and 4
+ * against three a set. So a drive that starts within
+ * [DspConfig.landingWindowS] of free fall -- the raw acceleration magnitude
+ * under [DspConfig.landingFreeFallG] for [DspConfig.landingFreeFallMinS] --
+ * is not armed. A lowering the lifter controls does not read as free fall;
+ * a pull that starts within 0.65 s of the bar being dropped would be lost,
+ * and none in either clean-pull capture did. `CleanPullFieldTest` pins it.
+ *
  * ## The frame, which is the one thing easy to get wrong here
  *
  * [LiveSetState.accelMps2] is published in the SENSOR frame while
@@ -88,6 +101,12 @@ class DriveImpulseCounter(
     private var awaitBrakeUntilS = Double.NaN
     private var brakeStartS = Double.NaN
 
+    /** Where the current stretch of free fall began, or NaN outside one. */
+    private var freeFallStartS = Double.NaN
+
+    /** The last instant of free fall that lasted [DspConfig.landingFreeFallMinS]; NaN before any. */
+    private var lastFreeFallS = Double.NaN
+
     /** The qualified drive the armed brake window belongs to, for [RepCall.Speak.drive]. */
     private var armedDrive: DriveWindow? = null
 
@@ -108,6 +127,7 @@ class DriveImpulseCounter(
     override fun feed(live: LiveSetState, timestampMs: Long): RepCall {
         val timeS = live.elapsedS
         val accel = live.accelMps2 * driveSign
+        noteFreeFall(live.accMagnitudeG, timeS)
         if (accel > config.driveAccelThresholdMps2) {
             if (driveStartS.isNaN()) {
                 driveStartS = timeS
@@ -136,13 +156,29 @@ class DriveImpulseCounter(
      */
     private fun closeDrive() {
         val longEnough = lastDriveSampleS - driveStartS >= config.driveMinPhaseS
-        if (longEnough && drivePeak >= config.drivePeakAccelMps2) {
+        val landing = driveStartS - lastFreeFallS <= config.landingWindowS
+        if (longEnough && drivePeak >= config.drivePeakAccelMps2 && !landing) {
             awaitBrakeUntilS = lastDriveSampleS + config.driveMaxGapS
             brakeStartS = Double.NaN
             armedDrive = DriveWindow(driveStartS, lastDriveSampleS)
         }
         driveStartS = Double.NaN
         drivePeak = 0.0
+    }
+
+    /**
+     * Track free fall: the sensor's raw acceleration magnitude under
+     * [DspConfig.landingFreeFallG], which is what a bar let go reads until it
+     * lands. A stretch of it lasting [DspConfig.landingFreeFallMinS] stamps
+     * [lastFreeFallS] at every frame it continues.
+     */
+    private fun noteFreeFall(magnitudeG: Double?, timeS: Double) {
+        if (magnitudeG == null || magnitudeG >= config.landingFreeFallG) {
+            freeFallStartS = Double.NaN
+            return
+        }
+        if (freeFallStartS.isNaN()) freeFallStartS = timeS
+        if (timeS - freeFallStartS >= config.landingFreeFallMinS) lastFreeFallS = timeS
     }
 
     /**
