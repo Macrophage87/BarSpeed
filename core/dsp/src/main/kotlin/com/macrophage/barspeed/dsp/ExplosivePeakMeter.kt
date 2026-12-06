@@ -118,14 +118,24 @@ class ExplosivePeakMeter(
      * One rep. [sensorRep] is its place among the sensor's calls, null on a
      * tap; [unitAtMs] is, per unit, the stamp of that unit's own call on this
      * rep where [onUnitCall] has said one. Where no unit's call has been said,
-     * each unit's run is looked for around [atMs]; where any has, only the
-     * units that called the rep contribute, each around its own call.
+     * each unit's run is looked for around [atMs]; where any has, each unit
+     * that called is looked for around its own call, and a unit that has not
+     * called is given its run ending within [PAIR_RUN_MS] of a calling
+     * unit's while its call may still pair ([pairWindowMs] after [atMs]),
+     * and none after.
      */
     private class Bar(val atMs: Long?, val fromSensor: Boolean, val sensorRep: Int? = null) {
         val unitAtMs = arrayOfNulls<Long>(UNIT_COUNT)
     }
 
     private val bars = mutableListOf<Bar>()
+
+    /**
+     * How long after a counted call the other unit's call may still pair
+     * with it, ms; set by the two-unit counter, 0 on one stream.
+     */
+    internal var pairWindowMs: Long = 0L
+    private var latestMs = Long.MIN_VALUE
     private var sensorCalls = 0
 
     /** One entry per rep, in the order the count reached them; null where there is no figure. */
@@ -180,8 +190,10 @@ class ExplosivePeakMeter(
      * acceleration [driveAccelMps2] at reconstructed time [elapsedS] and arrival
      * stamp [timestampMs]. Internal so a test can draw frames.
      */
-    internal fun feedFrame(unit: Int, timestampMs: Long, elapsedS: Double, driveAccelMps2: Double): Boolean =
-        units[unit].feed(timestampMs, elapsedS, driveAccelMps2) && bars.isNotEmpty()
+    internal fun feedFrame(unit: Int, timestampMs: Long, elapsedS: Double, driveAccelMps2: Double): Boolean {
+        latestMs = maxOf(latestMs, timestampMs)
+        return units[unit].feed(timestampMs, elapsedS, driveAccelMps2) && bars.isNotEmpty()
+    }
 
     /** The live counter spoke the running total [count] at arrival stamp [atMs]. */
     fun onCall(count: Int, atMs: Long) {
@@ -204,8 +216,8 @@ class ExplosivePeakMeter(
         bars.lastOrNull { it.sensorRep == rep }?.unitAtMs?.set(unit, atMs)
     }
 
-    /** Unit [unit]'s stream restarted: its run in progress is dropped; runs already closed are kept. */
-    internal fun restartUnit(unit: Int) {
+    /** Unit [unit]'s frames were judged lost: its run in progress is dropped; runs already closed are kept. */
+    internal fun dropRunInProgress(unit: Int) {
         units[unit].restart()
     }
 
@@ -221,14 +233,26 @@ class ExplosivePeakMeter(
     }
 
     private fun figureAt(bar: Bar, barAtMs: Long, claimed: Array<Long>): ExplosivePeak? {
-        val runs = units.indices.mapNotNull { i ->
-            val ownCalls = bar.unitAtMs.any { it != null }
-            val atMs = bar.unitAtMs[i] ?: if (ownCalls) return@mapNotNull null else barAtMs
-            units[i].runs
-                .filter { it.endMs > claimed[i] && it.endMs > atMs - LOOKBACK_MS && it.endMs <= atMs + SLACK_MS }
-                .maxByOrNull { it.peakMps }
-                ?.also { claimed[i] = it.endMs }
+        fun pick(i: Int, fromMs: Long, toMs: Long): Run? = units[i].runs
+            .filter { it.endMs > claimed[i] && it.endMs > fromMs && it.endMs <= toMs }
+            .maxByOrNull { it.peakMps }
+            ?.also { claimed[i] = it.endMs }
+        val ownCalls = bar.unitAtMs.any { it != null }
+        val chosen = units.indices.map { i ->
+            val own = bar.unitAtMs[i]
+            when {
+                own != null -> pick(i, own - LOOKBACK_MS, own + SLACK_MS)
+                !ownCalls -> pick(i, barAtMs - LOOKBACK_MS, barAtMs + SLACK_MS)
+                else -> null
+            }
+        }.toMutableList()
+        val anchorMs = chosen.firstNotNullOfOrNull { it?.endMs }
+        if (anchorMs != null && latestMs - barAtMs <= pairWindowMs) {
+            units.indices.filter { bar.unitAtMs[it] == null && ownCalls }.forEach { i ->
+                chosen[i] = pick(i, anchorMs - PAIR_RUN_MS - 1, anchorMs + PAIR_RUN_MS)
+            }
         }
+        val runs = chosen.filterNotNull()
         if (runs.isEmpty()) return null
         val powers = runs.mapNotNull { it.peakW }.takeIf { it.size == runs.size }
         return ExplosivePeak(
@@ -282,6 +306,15 @@ class ExplosivePeakMeter(
 
         /** How far after a call the other unit's drive may be seen to end, ms. */
         const val SLACK_MS = 150L
+
+        /**
+         * How far apart two units' runs on one pull may end and be averaged
+         * before the second unit has called, ms. On the 2026-12-04 capture
+         * the runs the recorded figures average ended at most 160 ms apart,
+         * and the spoken figure is pinned to hold within 100 ms of lag
+         * between the units; chosen against that one session, not derived.
+         */
+        const val PAIR_RUN_MS = 260L
 
         /** A positive run reaching less than this is jitter, not a pull, and is not kept; m/s. */
         const val MIN_RUN_MPS = 0.2

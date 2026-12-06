@@ -38,7 +38,9 @@ import com.macrophage.barspeed.model.StartPhase
  *    and `WIDEST_ARRIVAL_GAP_MS` too: a session can move them. Re-pin each
  *    one it moves and say so in the commit body. A set whose fused count is
  *    not its hand count is added by name to the expected list in
- *    `the fused count against the owner's hand count`.
+ *    `the fused count against the owner's hand count`, and a stream with an
+ *    arrival gap over `ExplosivePullCounter.GAP_CHECK_MS` to `GAPPED_STREAMS`;
+ *    `WIDEST_ARRIVAL_GAP_MS` is over the streams not listed.
  *
  * The four measured columns are what the counters did at enrolment, not the
  * truth: a set whose fused count differs from its hand count is pinned as it

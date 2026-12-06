@@ -86,13 +86,25 @@ internal class CoincidenceGate(private val windowMs: Long) {
  * lag either way it reads 6, 6, 5, 5 and 4. What lag a real link adds
  * between two units has been measured on this one session only.
  *
- * A unit whose frames stop for more than [GAP_RESTART_MS] is restarted when
- * they resume: a fresh tracker and counter, whose calls are dropped until its
- * tracker publishes a quiet frame. The count so far, the gate and the other
- * unit carry on. Without it the tracker's reconstructed clock stretches over
- * the gap; on the 2026-12-04 capture, with 0.5, 1.5 or 3 s cut from either
- * unit at every 0.5 s, 85 of 935 cuts counted more than the uncut set, and
- * none does with it. A rep only the cut unit called is lost with its frames.
+ * A unit whose frames stop for more than [GAP_CHECK_MS] has its frames after
+ * the gap held, and weighed: where they make up the gap at the unit's own
+ * rate, within [LATE_TOLERANCE_MS], they were late and are fed on as they
+ * are; where [LOST_AFTER_MS] after they resume they have not, frames were
+ * lost. Then the unit's tracker is fed stamps moved back by the time lost,
+ * so its reconstructed clock does not stretch over the gap, its run in
+ * progress is dropped from [meter], and its calls are dropped for
+ * [HOLD_AFTER_LOST_MS] after the frames resume. The count so far, the gate
+ * and the other unit carry on. Nothing in a frame tells late from lost
+ * (`sample_idx` is the app's own index), so this is the rule's guess from
+ * the stamps.
+ *
+ * What it costs, replayed on the 2026-12-04 capture only, with frames cut
+ * or held back by the replay rather than by a link: with 0.5, 1.5 or 3 s
+ * cut from either unit at every 0.5 s, 7 of 935 cuts count more than the
+ * uncut set and 75 fewer, where with no gap weighed 85 count more and 38
+ * fewer, and 300b4cb6's restart on every gap, none more and 128 fewer.
+ * Frames held back 350, 500 or 1000 ms and delivered together count as
+ * with no gap weighed on every placement tried.
  *
  * ## The geometry
  *
@@ -106,10 +118,15 @@ internal class CoincidenceGate(private val windowMs: Long) {
  * [meter] is fed the same frames through the same trackers, and is told of
  * each counted call here, at the counted call's arrival stamp, so the peak
  * figures are made at exactly the reps this counts and no others. It is told
- * of each unit's own call on a rep too, the paired one included, and a rep's
- * figure averages only the units that called it, each unit's run looked for
- * around its own call; on the 2026-12-04 capture the figures are the same at
- * every lag `CleanPullFieldTest` tries, from 700 ms one way to 900 ms the
+ * of each unit's own call on a rep too, the paired one included. Each
+ * unit's run is looked for around its own call; a unit that has not called
+ * yet, while it still may, is given its run ending within
+ * [ExplosivePeakMeter.PAIR_RUN_MS] of the calling unit's, and once it can no
+ * longer pair, none. The figure at the call is what the voice says; where
+ * one unit's frames are late it can be the other unit's alone, or average
+ * in a wrong run (`CleanPullFieldTest` names three at 700 ms of lag). On the
+ * 2026-12-04 capture the figures a set records are the same at every lag
+ * `CleanPullFieldTest` tries, from 700 ms one way to 900 ms the
  * other.
  */
 class ExplosivePullCounter(
@@ -117,29 +134,40 @@ class ExplosivePullCounter(
     massKg: Double?,
     private val config: DspConfig = DspConfig(),
     windowMs: Long = COINCIDENCE_MS,
-    private val gapRestartMs: Long = GAP_RESTART_MS,
+    private val gapCheckMs: Long = GAP_CHECK_MS,
 ) {
     private val driveSign = direction.sensorToLifter * direction.concentricSign
-    private val newTracker = { StreamingSetTracker.forLift(direction, config) }
-    private val newCounter = { DriveImpulseCounter(direction, config) }
-    private val trackers = MutableList(UNITS) { newTracker() }
-    private val counters = MutableList(UNITS) { newCounter() }
+    private val trackers = List(UNITS) { StreamingSetTracker.forLift(direction, config) }
+    private val counters = List(UNITS) { DriveImpulseCounter(direction, config) }
     private val gate = CoincidenceGate(windowMs)
+
+    /** A unit's arrival gap being weighed: frames after it are held until they are judged late or lost. */
+    private class GapCheck(val fromMs: Long, val resumedMs: Long, val intervalMs: Double) {
+        val held = mutableListOf<ImuSample>()
+    }
+
+    private val checks = arrayOfNulls<GapCheck>(UNITS)
     private val lastArrivalMs = arrayOfNulls<Long>(UNITS)
-    private val unitRestarts = IntArray(UNITS)
 
-    /**
-     * Per unit, true from a restart until that unit's tracker publishes a
-     * quiet frame; its calls are dropped meanwhile.
-     */
-    private val settling = BooleanArray(UNITS)
+    /** Per unit, how far its tracker's stamps run behind arrival, ms: the time judged lost so far. */
+    private val clockShiftMs = LongArray(UNITS)
 
-    /** How many times each unit's tracker and counter were restarted after an arrival gap; index 0 the armed unit. */
-    val restartsByUnit: List<Int>
-        get() = unitRestarts.toList()
+    /** Per unit, the first and last stamps its tracker was fed, frames fed, and how many shared the first. */
+    private val firstFedMs = arrayOfNulls<Long>(UNITS)
+    private val lastFedMs = LongArray(UNITS)
+    private val fedFrames = IntArray(UNITS)
+    private val framesAtFirst = IntArray(UNITS)
+
+    /** Per unit, the arrival stamp before which its calls are dropped, after a gap judged lost. */
+    private val holdCallsUntilMs = LongArray(UNITS) { Long.MIN_VALUE }
+    private val lostGaps = IntArray(UNITS)
+
+    /** How many of each unit's arrival gaps were judged lost frames; index 0 the armed unit. */
+    val lostGapsByUnit: List<Int>
+        get() = lostGaps.toList()
 
     /** The peak figures for the reps this counts; see the class KDoc. */
-    val meter = ExplosivePeakMeter(direction, massKg, config)
+    val meter = ExplosivePeakMeter(direction, massKg, config).also { it.pairWindowMs = windowMs }
 
     /** What this has counted: the reps either unit called, each pull once. */
     var called: Int = 0
@@ -172,32 +200,69 @@ class ExplosivePullCounter(
      */
     fun feed(unit: Int, sample: ImuSample, counts: Boolean = true): Fed {
         val last = lastArrivalMs[unit]
-        if (last != null && sample.timestampMs - last > gapRestartMs) restart(unit)
         lastArrivalMs[unit] = sample.timestampMs
+        if (checks[unit] == null && last != null && sample.timestampMs - last > gapCheckMs) {
+            checks[unit] = GapCheck(last, sample.timestampMs, intervalMs(unit))
+        }
+        val check = checks[unit] ?: return process(unit, sample, counts)
+        check.held += sample
+        val missingMs = (sample.timestampMs - check.fromMs) - check.held.size * check.intervalMs
+        val late = missingMs <= LATE_TOLERANCE_MS
+        if (!late && sample.timestampMs - check.resumedMs < LOST_AFTER_MS) {
+            return Fed(RepCall.Hold, trackers[unit].recentDriveRuns, false)
+        }
+        checks[unit] = null
+        if (!late) {
+            clockShiftMs[unit] += missingMs.toLong()
+            holdCallsUntilMs[unit] = check.resumedMs + HOLD_AFTER_LOST_MS
+            meter.dropRunInProgress(unit)
+            lostGaps[unit]++
+        }
+        var changed = false
+        var speak: Fed? = null
+        var lastFed: Fed? = null
+        for (held in check.held) {
+            val fed = process(unit, held, counts)
+            changed = changed || fed.peaksChanged
+            if (fed.call is RepCall.Speak) speak = fed
+            lastFed = fed
+        }
+        return (speak ?: checkNotNull(lastFed)).copy(peaksChanged = changed)
+    }
+
+    /**
+     * The unit's frame interval, ms: the span of the stamps its tracker was
+     * fed over the frames that arrived after the first stamp, which holds
+     * for frames that arrive in bursts sharing a stamp. Until a second of
+     * stamps has been fed, the 100 Hz the tracker starts from.
+     */
+    private fun intervalMs(unit: Int): Double {
+        val first = firstFedMs[unit] ?: return NOMINAL_INTERVAL_MS
+        val after = fedFrames[unit] - framesAtFirst[unit]
+        return if (lastFedMs[unit] - first >= RATE_SPAN_MS && after > 0) {
+            (lastFedMs[unit] - first).toDouble() / after
+        } else {
+            NOMINAL_INTERVAL_MS
+        }
+    }
+
+    private fun process(unit: Int, sample: ImuSample, counts: Boolean): Fed {
+        val shift = clockShiftMs[unit]
+        val stampMs = sample.timestampMs - shift
+        if (firstFedMs[unit] == null) firstFedMs[unit] = stampMs
+        if (stampMs == firstFedMs[unit]) framesAtFirst[unit]++
+        lastFedMs[unit] = stampMs
+        fedFrames[unit]++
         val tracker = trackers[unit]
-        val live = tracker.feed(sample)
+        val live = tracker.feed(if (shift == 0L) sample else sample.copy(timestampMs = stampMs))
         val peaksChanged = meter.feedFrame(unit, sample.timestampMs, live.elapsedS, live.accelMps2 * driveSign)
-        if (live.quiet == true) settling[unit] = false
         val call = if (counts) count(unit, live, sample.timestampMs) else RepCall.Hold
         return Fed(call, tracker.recentDriveRuns, peaksChanged)
     }
 
-    /**
-     * Unit [unit]'s stream stopped and resumed: a fresh tracker and counter
-     * for it, and its partial run dropped from the meter. The count so far,
-     * the gate and the other unit carry on.
-     */
-    private fun restart(unit: Int) {
-        trackers[unit] = newTracker()
-        counters[unit] = newCounter()
-        meter.restartUnit(unit)
-        unitRestarts[unit]++
-        settling[unit] = true
-    }
-
     private fun count(unit: Int, live: LiveSetState, timestampMs: Long): RepCall {
         val own = counters[unit].feed(live, timestampMs) as? RepCall.Speak ?: return RepCall.Hold
-        if (settling[unit]) return RepCall.Hold
+        if (timestampMs < holdCallsUntilMs[unit]) return RepCall.Hold
         unitCalls[unit]++
         val pairedRep = gate.admit(unit, own.atTimestampMs, called + 1)
         if (pairedRep != null) {
@@ -221,12 +286,24 @@ class ExplosivePullCounter(
         const val COINCIDENCE_MS = 1_000L
 
         /**
-         * An arrival gap longer than this on one unit restarts that unit's
-         * tracker and counter, ms. The 2026-12-04 capture's longest gap
-         * between one unit's consecutive frames inside a set was 91 ms;
-         * chosen against that one session, not derived.
+         * An arrival gap longer than this on one unit is weighed as late or
+         * lost frames, ms. The 2026-12-04 capture's longest gap between one
+         * unit's consecutive frames inside a set was 91 ms; chosen against
+         * that one session, not derived.
          */
-        const val GAP_RESTART_MS = 300L
+        const val GAP_CHECK_MS = 300L
+
+        /** Frames after a gap that make up all but this much of it at the unit's rate were late, not lost; ms. */
+        internal const val LATE_TOLERANCE_MS = 100L
+
+        /** How long after frames resume a gap not yet made up is judged lost, ms. */
+        internal const val LOST_AFTER_MS = 250L
+
+        /** How long after frames resume, past a gap judged lost, that unit's calls are dropped, ms. */
+        internal const val HOLD_AFTER_LOST_MS = 1_000L
+
+        private const val NOMINAL_INTERVAL_MS = 10.0
+        private const val RATE_SPAN_MS = 1_000L
 
         private const val UNITS = 2
     }

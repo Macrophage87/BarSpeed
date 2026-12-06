@@ -2,8 +2,10 @@ package com.macrophage.barspeed.dsp
 
 import com.macrophage.barspeed.dsp.CleanPullCorpus.CleanPullSet
 import com.macrophage.barspeed.dsp.CleanPullCorpus.Session
+import com.macrophage.barspeed.model.ImuSample
 import com.macrophage.barspeed.model.RepCounter
 import kotlin.math.abs
+import kotlin.math.roundToLong
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
@@ -291,21 +293,33 @@ class CleanPullFieldTest {
     }
 
     /**
-     * The longest gap between one unit's consecutive frames inside a set,
-     * over every enrolled stream, and the gap that restarts a unit sits above
-     * it.
+     * Which enrolled streams hold an arrival gap the counter weighs as late
+     * or lost frames, [GAPPED_STREAMS] by name; over every other stream the
+     * widest gap between consecutive frames is [WIDEST_ARRIVAL_GAP_MS],
+     * under [ExplosivePullCounter.GAP_CHECK_MS]. A session with a real
+     * dropout is enrolled by adding its streams to the list.
      */
     @Test
-    fun `the restart gap sits above every enrolled stream's own arrival gaps`() {
+    fun `the gap check sits above every enrolled stream's arrival gaps but the listed ones`() {
+        val gapped = mutableListOf<String>()
         var widest = 0L
         each { session, set ->
             listOf("a", "b").filter { CleanPullCorpus.hasStream(set, it) }.forEach { role ->
                 val stamps = CleanPullCorpus.stream(session, set.set, role).map { it.timestampMs }
-                widest = maxOf(widest, stamps.zipWithNext { x, y -> y - x }.max())
+                val gap = stamps.zipWithNext { x, y -> y - x }.max()
+                if (gap > ExplosivePullCounter.GAP_CHECK_MS) {
+                    gapped += "${label(session, set)} role $role"
+                } else {
+                    widest = maxOf(widest, gap)
+                }
             }
         }
-        assertEquals(WIDEST_ARRIVAL_GAP_MS, widest, "widest arrival gap inside one stream")
-        assertTrue(WIDEST_ARRIVAL_GAP_MS < ExplosivePullCounter.GAP_RESTART_MS)
+        assertEquals(GAPPED_STREAMS, gapped, "streams with an arrival gap over GAP_CHECK_MS")
+        assertEquals(WIDEST_ARRIVAL_GAP_MS, widest, "widest arrival gap inside one unlisted stream")
+        assertTrue(
+            WIDEST_ARRIVAL_GAP_MS <= ExplosivePullCounter.GAP_CHECK_MS,
+            "an unlisted stream's gap is over GAP_CHECK_MS",
+        )
     }
 
     /**
@@ -354,45 +368,150 @@ class CleanPullFieldTest {
         listOf(-700L, -300L, 200L, 300L, 700L, 900L).forEach { assertEquals(still, figures(it), "lag $it ms") }
     }
 
+    /** Every frame of [units] stamped in [fromMs, fromMs + lenMs] arrives at its end, none lost. */
+    private fun delayed(
+        frames: List<Pair<Int, ImuSample>>,
+        units: Set<Int>,
+        fromMs: Long,
+        lenMs: Long,
+    ): List<Pair<Int, ImuSample>> = frames.map { (u, x) ->
+        if (u in units && x.timestampMs in fromMs..fromMs + lenMs) u to x.copy(timestampMs = fromMs + lenMs) else u to x
+    }.sortedBy { it.second.timestampMs }
+
+    private fun noGapCheck() = ExplosivePullCounter(direction, massKg = null, gapCheckMs = Long.MAX_VALUE)
+
+    private fun counted(counter: ExplosivePullCounter, frames: List<Pair<Int, ImuSample>>): Int {
+        frames.forEach { (u, sample) -> counter.feed(u, sample) }
+        return counter.called
+    }
+
     /**
-     * A unit whose stream stops and resumes inside a set is restarted, and
-     * does not add reps: every cut of 0.5, 1.5 or 3 s from either unit,
-     * starting every 0.5 s from 0.5 s in, never counts more than the
-     * uncut set. Measured at this tree: with no restart, 85 of these 935
-     * cuts over-counted. Some cuts count fewer -- a rep only the cut unit
-     * called is lost with its frames -- and [CUTS_UNDER] pins how many.
+     * Frames held back and delivered together, none lost, are judged late
+     * and counted as if no gap had been weighed: held back 350, 500 or
+     * 1000 ms on both units or on one, from 0.5 s into the set every
+     * 0.25 s, every placement counts what the counter with no gap check
+     * counts. So do the sets with every frame held to a 400 ms or 600 ms
+     * boundary, which 300b4cb6's restart counted 0 on.
      */
     @Test
-    fun `a unit's stream cut and resumed adds no rep`() {
+    fun `frames that arrive late are counted as if no gap were weighed`() {
+        val session = CleanPullCorpus.SESSIONS.single { it.dir == "2026-12-04" }
+        var placements = 0
+        val differ = mutableListOf<String>()
+        session.sets.forEach { set ->
+            val frames = CleanPullCorpus.interleaved(session, set)
+            val start = frames.first().second.timestampMs
+            val span = frames.last().second.timestampMs - start
+            for (lenMs in listOf(350L, 500L, 1_000L)) {
+                for (units in listOf(setOf(0, 1), setOf(0), setOf(1))) {
+                    var fromMs = 500L
+                    while (fromMs + lenMs < span) {
+                        val moved = delayed(frames, units, start + fromMs, lenMs)
+                        val checked = counted(LiveRepCounters.bothUnits(RepCounter.SENSOR, direction, null)!!, moved)
+                        val unchecked = counted(noGapCheck(), moved)
+                        placements++
+                        if (checked != unchecked) differ += "set ${set.set} $units $fromMs+$lenMs: $checked, $unchecked"
+                        fromMs += 250L
+                    }
+                }
+            }
+        }
+        assertEquals(DELAY_PLACEMENTS, placements, "placements tried")
+        assertEquals(emptyList(), differ, "placements the gap check counted differently")
+        for (stepMs in listOf(400L, 600L)) {
+            val counts = session.sets.map { set ->
+                val held = CleanPullCorpus.interleaved(session, set)
+                    .map { (u, x) -> u to x.copy(timestampMs = (x.timestampMs + stepMs - 1) / stepMs * stepMs) }
+                    .sortedBy { it.second.timestampMs }
+                counted(LiveRepCounters.bothUnits(RepCounter.SENSOR, direction, null)!!, held) to
+                    counted(noGapCheck(), held)
+            }
+            assertEquals(counts.map { it.second }, counts.map { it.first }, "every frame held to $stepMs ms")
+            assertEquals(listOf(3, 3, 2, 3, 3), counts.map { it.first }, "every frame held to $stepMs ms")
+        }
+    }
+
+    /**
+     * Frames lost from one unit: every cut of 0.5, 1.5 or 3 s from either
+     * unit, from 0.5 s in every 0.5 s. Against the uncut count, [CUTS_OVER]
+     * count more and [CUTS_UNDER] fewer; with no gap check, 85 and 38.
+     */
+    @Test
+    fun `a unit's stream cut and resumed`() {
         val session = CleanPullCorpus.SESSIONS.single { it.dir == "2026-12-04" }
         var cuts = 0
-        val over = mutableListOf<String>()
+        var over = 0
         var under = 0
+        var overUnchecked = 0
+        var underUnchecked = 0
         session.sets.forEach { set ->
+            val frames = CleanPullCorpus.interleaved(session, set)
             for (unit in 0..1) {
-                val frames = CleanPullCorpus.interleaved(session, set)
                 val t0 = frames.first { it.first == unit }.second.timestampMs
                 val span = frames.last { it.first == unit }.second.timestampMs - t0
                 for (lenMs in listOf(500L, 1_500L, 3_000L)) {
                     var fromMs = 500L
                     while (fromMs + lenMs < span) {
                         val cut = (t0 + fromMs) until (t0 + fromMs + lenMs)
-                        val counter = LiveRepCounters.bothUnits(RepCounter.SENSOR, direction, massKg = null)!!
-                        frames.filterNot { it.first == unit && it.second.timestampMs in cut }
-                            .forEach { (u, sample) -> counter.feed(u, sample) }
+                        val kept = frames.filterNot { it.first == unit && it.second.timestampMs in cut }
+                        val checked = counted(LiveRepCounters.bothUnits(RepCounter.SENSOR, direction, null)!!, kept)
+                        val unchecked = counted(noGapCheck(), kept)
                         cuts++
-                        if (counter.called > set.fused) {
-                            over += "set ${set.set} unit $unit $fromMs+$lenMs: ${counter.called}"
-                        }
-                        if (counter.called < set.fused) under++
+                        if (checked > set.fused) over++
+                        if (checked < set.fused) under++
+                        if (unchecked > set.fused) overUnchecked++
+                        if (unchecked < set.fused) underUnchecked++
                         fromMs += 500L
                     }
                 }
             }
         }
         assertEquals(CUTS, cuts, "cuts tried")
-        assertEquals(emptyList(), over, "cuts that counted more than the uncut set")
-        assertEquals(CUTS_UNDER, under, "cuts that counted fewer")
+        assertEquals(CUTS_OVER to CUTS_UNDER, over to under, "cuts that counted more, fewer")
+        assertEquals(85 to 38, overUnchecked to underUnchecked, "the same with no gap check")
+    }
+
+    /**
+     * What the voice says after a rep call is the meter's figure for that rep
+     * at the call. Within 100 ms of lag between the units, on every rep both
+     * units called, it is the figure the set records. At every lag tried up
+     * to 700 ms either way it is inside the range of the units' own figures
+     * for that rep, the recorded mean plus and minus its spread, except the
+     * three [SPOKEN_OUTSIDE] names: at 700 ms the late unit's run of an
+     * earlier movement ends within [ExplosivePeakMeter.PAIR_RUN_MS] of the
+     * counting unit's, and is averaged in.
+     */
+    @Test
+    fun `the spoken power is the recorded figure, or within the units' own`() {
+        val session = CleanPullCorpus.SESSIONS.single { it.dir == "2026-12-04" }
+        val outside = mutableListOf<String>()
+        val unequal = mutableListOf<String>()
+        var twoUnit = 0
+        for (lagMs in listOf(0L, 20L, -20L, 50L, -50L, 100L, -100L, 200L, -200L, 300L, -300L, 700L, -700L)) {
+            session.sets.forEach { set ->
+                val counter = ExplosivePullCounter(direction, massKg = SPOKEN_MASS_KG)
+                val spoken = mutableListOf<ExplosivePeak?>()
+                CleanPullCorpus.interleaved(session, set, partnerLagMs = lagMs).forEach { (u, sample) ->
+                    if (counter.feed(u, sample).call is RepCall.Speak) spoken += counter.meter.figures.lastOrNull()
+                }
+                counter.meter.figures.forEachIndexed { i, recorded ->
+                    if (recorded?.units != 2) return@forEachIndexed
+                    val said = spoken[i]?.powerW
+                    val mean = checkNotNull(recorded.powerW)
+                    val spread = mean * checkNotNull(recorded.powerSpreadPct) / 100.0
+                    val where = "lag $lagMs set ${set.set} rep ${i + 1}: " +
+                        "said ${said?.roundToLong()}, recorded ${mean.roundToLong()}"
+                    if (abs(lagMs) <= 100L) {
+                        twoUnit++
+                        if (said == null || abs(said - mean) > 0.5) unequal += where
+                    }
+                    if (said != null && (said < mean - spread - 0.5 || said > mean + spread + 0.5)) outside += where
+                }
+            }
+        }
+        assertEquals(SPOKEN_TWO_UNIT_REPS, twoUnit, "two-unit reps within 100 ms of lag")
+        assertEquals(emptyList(), unequal, "spoken power not the recorded figure, within 100 ms of lag")
+        assertEquals(SPOKEN_OUTSIDE, outside, "spoken power outside the units' own figures")
     }
 
     /**
@@ -417,8 +536,18 @@ class CleanPullFieldTest {
         const val CLOSEST_OWN_MS = 2_636L
         const val LAG_PAST_WINDOW_MS = 1_100L
         const val WIDEST_ARRIVAL_GAP_MS = 91L
+        val GAPPED_STREAMS = emptyList<String>()
         const val CUTS = 935
-        const val CUTS_UNDER = 128
+        const val CUTS_OVER = 7
+        const val CUTS_UNDER = 75
+        const val DELAY_PLACEMENTS = 3141
+        const val SPOKEN_MASS_KG = 60.0
+        const val SPOKEN_TWO_UNIT_REPS = 77
+        val SPOKEN_OUTSIDE = listOf(
+            "lag 700 set 4 rep 3: said 684, recorded 1101",
+            "lag 700 set 5 rep 1: said 993, recorded 917",
+            "lag -700 set 5 rep 1: said 1140, recorded 917",
+        )
         val LAG_COUNTS_TWICE = listOf(6, 6, 5, 5, 4)
     }
 }
