@@ -1,0 +1,80 @@
+package com.macrophage.barspeed.dsp
+
+import com.macrophage.barspeed.model.ExerciseDef
+import com.macrophage.barspeed.model.ExerciseKind
+import com.macrophage.barspeed.model.ImuSample
+import com.macrophage.barspeed.model.StartPhase
+
+/**
+ * The owner's clean-pull sessions enrolled for the live counter, one row per
+ * set, with the numbers [CleanPullFieldTest] pins.
+ *
+ * ## Adding a session
+ *
+ * 1. Copy each set's two IMU streams byte for byte out of the export's
+ *    `setNN_<exercise>_imu-a.csv` and `-imu-b.csv` into
+ *    `core/dsp/src/test/resources/live-cleanpull/<session date>/` as
+ *    `setNN-imu-a.csv` and `setNN-imu-b.csv` -- nothing else from the zip:
+ *    no heart rate, no `meta.json`, no `session.json`. A set with one unit
+ *    gets one file. A second session on one date takes a `-2` suffix on the
+ *    directory.
+ * 2. Add a [Session] below, every field read from that export's own
+ *    `meta.json` except [CleanPullSet.handCount], which is the owner's word
+ *    and says where it came from in the table in [CleanPullFieldTest]'s KDoc.
+ * 3. Run `CleanPullFieldTest` with the measured columns left at
+ *    [UNMEASURED]; it fails naming what each set measured. Write those in, and
+ *    add the session's provenance row to that KDoc.
+ *
+ * The measured columns are what the counters did at enrolment, not the
+ * truth: a set whose count differs from its hand count is pinned as it is.
+ */
+internal object CleanPullCorpus {
+    /** One enrolled set. [unitA] and [unitB] are counts, [v022] the v0.2.2 rule's replay. */
+    data class CleanPullSet(
+        val set: Int,
+        val loadLb: Double,
+        val handCount: Int,
+        /** `liveReps` in the export's `meta.json`: what the app counted live on that build. */
+        val liveReps: Int,
+        val v022: Int = UNMEASURED,
+        val unitA: Int = UNMEASURED,
+        val unitB: Int = UNMEASURED,
+    )
+
+    /**
+     * One export. [dir] is the directory under `live-cleanpull/`; [armedRole] is
+     * `meta.json`'s `analysedRole`, the unit the app fed its tracker from.
+     */
+    data class Session(
+        val dir: String,
+        val appVersion: String,
+        val armedRole: String,
+        val sets: List<CleanPullSet>,
+    )
+
+    /** A measured column not yet written in; see "Adding a session". */
+    const val UNMEASURED = -1
+
+    /** The lift every clean pull declared: concentric-first, up, vertical, free weight, explosive. */
+    val CLEAN_PULL = ExerciseDef("clean_pull", "Clean Pull", StartPhase.CONCENTRIC, ExerciseKind.EXPLOSIVE)
+
+    val SESSIONS = listOf(
+        Session(
+            dir = "2026-12-04",
+            appVersion = "0.2.2",
+            armedRole = "b",
+            sets = listOf(
+                CleanPullSet(1, loadLb = 95.0, handCount = 3, liveReps = 0, v022 = 0, unitA = 3, unitB = 3),
+                CleanPullSet(2, loadLb = 115.0, handCount = 3, liveReps = 0, v022 = 0, unitA = 3, unitB = 3),
+                CleanPullSet(3, loadLb = 135.0, handCount = 3, liveReps = 0, v022 = 0, unitA = 3, unitB = 2),
+                CleanPullSet(4, loadLb = 155.0, handCount = 3, liveReps = 0, v022 = 0, unitA = 2, unitB = 3),
+                CleanPullSet(5, loadLb = 155.0, handCount = 3, liveReps = 0, v022 = 0, unitA = 1, unitB = 3),
+            ),
+        ),
+    )
+
+    /** Unit [role]'s stream of [set], or null where the export holds none. */
+    fun stream(session: Session, set: Int, role: String): List<ImuSample>? = CleanPullCorpus::class.java
+        .getResourceAsStream("/live-cleanpull/${session.dir}/set%02d-imu-$role.csv".format(set))
+        ?.use { ImuCsv.decode(it.readBytes().decodeToString()) }
+}

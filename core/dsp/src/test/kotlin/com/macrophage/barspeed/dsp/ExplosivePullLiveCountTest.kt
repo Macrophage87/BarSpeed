@@ -21,9 +21,9 @@ import kotlin.test.assertTrue
  * counter, and on a concentric-first lift a FALL that soon after the drive
  * drops the drive as a failed pull ([CycleRule.fallRejectsFor], #335).
  *
- * The capture itself is not committed; field data reaches the repository only
- * by a deliberate fixture enrolment. These frames are the shape it showed:
- * on every set the FALL followed the drive's end within 0.3 s.
+ * These frames are the shape the capture showed: on every set the FALL
+ * followed the drive's end within 0.3 s. The capture itself was enrolled
+ * after this file was written, and `CleanPullFieldTest` replays it.
  */
 class ExplosivePullLiveCountTest {
     private val cleanPull = ExerciseDef("clean_pull", "Clean Pull", StartPhase.CONCENTRIC, ExerciseKind.EXPLOSIVE)

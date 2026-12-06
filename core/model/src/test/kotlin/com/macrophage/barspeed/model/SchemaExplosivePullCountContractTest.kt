@@ -16,11 +16,11 @@ import kotlin.test.assertTrue
  * moves; the descriptions a reader weighs `sensor` counts by do, in the
  * published schema and in `PLAN_PROMPT`.
  *
- * WHERE 3, 3, 2, 3 AND 3 COME FROM, because no test can: the owner's
- * 2026-12-04 capture replayed through the app's counter on the analysed unit,
- * outside the repository. The capture is not enrolled as a fixture, so this
- * pins the prose and `ExplosivePullLiveCountTest` pins the mechanism on drawn
- * frames.
+ * WHERE 3, 3, 2, 3 AND 3 COME FROM: the owner's 2026-12-04 capture replayed
+ * through v0.2.3's counter on the analysed unit. That was done outside the
+ * repository when this entry was written; the capture is enrolled since
+ * v0.2.4, and `CleanPullFieldTest` pins the figure as the analysed unit's
+ * own count (role b alone). This pins the prose.
  */
 class SchemaExplosivePullCountContractTest {
     private val schema: JsonObject = Json.parseToJsonElement(
