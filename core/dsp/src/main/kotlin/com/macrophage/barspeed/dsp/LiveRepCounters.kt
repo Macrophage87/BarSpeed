@@ -51,4 +51,32 @@ object LiveRepCounters {
     fun forCounted(counter: RepCounter, direction: LiftDirection, config: DspConfig = DspConfig()): LiveRepCounter? =
         LiveCounterPolicy.counterFor(counter, squat = direction.squat, explosivePull = direction.explosivePull)
             ?.let { of(it, direction, config) }
+
+    /**
+     * The two-unit counter for a set counted by [counter], or null where the
+     * set counts from one stream through [forCounted].
+     *
+     * `LiveCounterPolicy.countsBothUnits` decides it: an explosive pull that
+     * declares no mount a unit could differ in. [massKg] is the bar load the
+     * peak meter inside it computes power from, null on a bodyweight lift. A
+     * caller that builds this must not also feed a counter from [forCounted],
+     * or every rep is counted twice.
+     */
+    fun bothUnits(
+        counter: RepCounter,
+        direction: LiftDirection,
+        massKg: Double?,
+        config: DspConfig = DspConfig(),
+    ): ExplosivePullCounter? {
+        val choice = LiveCounterPolicy.counterFor(
+            counter,
+            squat = direction.squat,
+            explosivePull = direction.explosivePull,
+        )
+        return if (LiveCounterPolicy.countsBothUnits(choice, direction.mountSpecific)) {
+            ExplosivePullCounter(direction, massKg, config)
+        } else {
+            null
+        }
+    }
 }

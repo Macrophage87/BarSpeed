@@ -218,6 +218,11 @@ object LiveCounterPolicy {
      * An explosive lift that starts with its dip or backswing -- push press,
      * kettlebell swing -- keeps [LiveCounter.CYCLE], whose FALL rule does not
      * apply to an eccentric-first lift (#335).
+     *
+     * From v0.2.4 the detector runs on both units of a two-unit bar where the
+     * lift declares no mount, and a rep either unit calls is counted once --
+     * [countsBothUnits], whose KDoc has the replay. The 3, 3, 2, 3 and 3
+     * above is the analysed unit alone, which is what v0.2.3 counted.
      */
     fun counterFor(counter: RepCounter, squat: Boolean, explosivePull: Boolean = false): LiveCounter? = when (counter) {
         RepCounter.SENSOR -> when {
@@ -227,4 +232,28 @@ object LiveCounterPolicy {
         }
         RepCounter.MANUAL, RepCounter.METRONOME, RepCounter.NOBODY -> null
     }
+
+    /**
+     * Whether [choice] runs on BOTH units of a two-unit bar rather than on the
+     * one stream the live readout is fed: true for [LiveCounter.DRIVE_IMPULSE]
+     * -- an explosive pull -- where the lift declares no mount a unit could
+     * differ in, and false everywhere else.
+     *
+     * WHY (owner, 2026-12-06: the counter "should count from BOTH sensors").
+     * On the owner's 2026-12-04 clean pulls, three a set by his count, the
+     * analysed unit alone read 3, 3, 2, 3 and 3 and the other unit alone 3, 3,
+     * 3, 2 and 1 -- each missed a pull the other caught, and the other unit's
+     * stream stops 3.7 s into set 5. Counting a rep when either unit
+     * calls it, each pull once, reads 3 on all five (`CleanPullFieldTest`).
+     *
+     * [mountSpecific] is `LiftDirection.mountSpecific`: an inversion, a stack
+     * mount or a pulley ratio. Both units are read under the one declared
+     * geometry, which is only right where nothing in it is a property of one
+     * unit's mounting; it is the same gate under which the live feed carries
+     * on on the partner unit at a switch (`LiveFallbackPolicy.atSwitch`).
+     * Every other lift and counter is unchanged: one stream, the armed unit's
+     * or the partner's after a switch.
+     */
+    fun countsBothUnits(choice: LiveCounter?, mountSpecific: Boolean): Boolean =
+        choice == LiveCounter.DRIVE_IMPULSE && !mountSpecific
 }

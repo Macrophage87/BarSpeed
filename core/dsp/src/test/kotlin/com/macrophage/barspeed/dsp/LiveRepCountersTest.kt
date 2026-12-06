@@ -6,6 +6,7 @@ import com.macrophage.barspeed.model.ExerciseKind
 import com.macrophage.barspeed.model.ImuSample
 import com.macrophage.barspeed.model.LiveCounter
 import com.macrophage.barspeed.model.RepCounter
+import com.macrophage.barspeed.model.StartPhase
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNull
@@ -179,6 +180,31 @@ class LiveRepCountersTest {
             )
         }
         assertEquals(TEMPO_GUIDED_CAPTURES, guided.size, "tempo-coded captures: ${guided.map { it.fixture }}")
+    }
+
+    /**
+     * Which sets count from both units (owner, 2026-12-06): an explosive pull
+     * the sensor counts that declares no mount, and nothing else. A pull
+     * declared inverted keeps one stream, because the partner's mounting is
+     * not declared; every other lift keeps one stream; a set the sensor does
+     * not count gets neither.
+     */
+    @Test
+    fun `bothUnits arms only an explosive pull that declares no mount`() {
+        fun both(direction: LiftDirection, counter: RepCounter = RepCounter.SENSOR) =
+            LiveRepCounters.bothUnits(counter, direction, massKg = 60.0)
+        for (id in listOf("clean", "power_clean", "snatch", "power_snatch")) {
+            assertTrue(both(ExerciseDef.resolvedById(id).liftDirection()) != null, "$id, an explosive pull")
+        }
+        val cleanPull = ExerciseDef("clean_pull", "Clean Pull", StartPhase.CONCENTRIC, ExerciseKind.EXPLOSIVE)
+        assertTrue(both(cleanPull.liftDirection()) != null, "a plan's clean pull")
+        assertNull(both(cleanPull.copy(sensorInverted = true).liftDirection()), "a clean pull declared inverted")
+        for (id in listOf("push_press", "kettlebell_swing", "back_squat", "deadlift", "bench_press")) {
+            assertNull(both(ExerciseDef.resolvedById(id).liftDirection()), id)
+        }
+        for (counter in RepCounter.entries - RepCounter.SENSOR) {
+            assertNull(both(cleanPull.liftDirection(), counter), "$counter")
+        }
     }
 
     private companion object {

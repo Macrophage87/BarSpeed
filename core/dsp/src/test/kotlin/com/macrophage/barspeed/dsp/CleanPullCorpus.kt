@@ -21,15 +21,16 @@ import com.macrophage.barspeed.model.StartPhase
  * 2. Add a [Session] below, every field read from that export's own
  *    `meta.json` except [CleanPullSet.handCount], which is the owner's word
  *    and says where it came from in the table in [CleanPullFieldTest]'s KDoc.
- * 3. Run `CleanPullFieldTest` with the measured columns left at
+ * 3. Run `CleanPullFieldTest` with the four measured columns left at
  *    [UNMEASURED]; it fails naming what each set measured. Write those in, and
  *    add the session's provenance row to that KDoc.
  *
- * The measured columns are what the counters did at enrolment, not the
- * truth: a set whose count differs from its hand count is pinned as it is.
+ * The four measured columns are what the counters did at enrolment, not the
+ * truth: a set whose fused count differs from its hand count is pinned as it
+ * is, and `the fused count against the owner's hand count` names it.
  */
 internal object CleanPullCorpus {
-    /** One enrolled set. [unitA] and [unitB] are counts, [v022] the v0.2.2 rule's replay. */
+    /** One enrolled set. [unitA], [unitB] and [fused] are counts, [v022] the v0.2.2 rule's replay. */
     data class CleanPullSet(
         val set: Int,
         val loadLb: Double,
@@ -39,11 +40,13 @@ internal object CleanPullCorpus {
         val v022: Int = UNMEASURED,
         val unitA: Int = UNMEASURED,
         val unitB: Int = UNMEASURED,
+        val fused: Int = UNMEASURED,
     )
 
     /**
      * One export. [dir] is the directory under `live-cleanpull/`; [armedRole] is
-     * `meta.json`'s `analysedRole`, the unit the app fed its tracker from.
+     * `meta.json`'s `analysedRole`, the unit the app fed its tracker from and
+     * so unit 0 of [ExplosivePullCounter].
      */
     data class Session(
         val dir: String,
@@ -64,11 +67,11 @@ internal object CleanPullCorpus {
             appVersion = "0.2.2",
             armedRole = "b",
             sets = listOf(
-                CleanPullSet(1, loadLb = 95.0, handCount = 3, liveReps = 0, v022 = 0, unitA = 3, unitB = 3),
-                CleanPullSet(2, loadLb = 115.0, handCount = 3, liveReps = 0, v022 = 0, unitA = 3, unitB = 3),
-                CleanPullSet(3, loadLb = 135.0, handCount = 3, liveReps = 0, v022 = 0, unitA = 3, unitB = 2),
-                CleanPullSet(4, loadLb = 155.0, handCount = 3, liveReps = 0, v022 = 0, unitA = 2, unitB = 3),
-                CleanPullSet(5, loadLb = 155.0, handCount = 3, liveReps = 0, v022 = 0, unitA = 1, unitB = 3),
+                CleanPullSet(1, loadLb = 95.0, handCount = 3, liveReps = 0, v022 = 0, unitA = 3, unitB = 3, fused = 3),
+                CleanPullSet(2, loadLb = 115.0, handCount = 3, liveReps = 0, v022 = 0, unitA = 3, unitB = 3, fused = 3),
+                CleanPullSet(3, loadLb = 135.0, handCount = 3, liveReps = 0, v022 = 0, unitA = 3, unitB = 2, fused = 3),
+                CleanPullSet(4, loadLb = 155.0, handCount = 3, liveReps = 0, v022 = 0, unitA = 2, unitB = 3, fused = 3),
+                CleanPullSet(5, loadLb = 155.0, handCount = 3, liveReps = 0, v022 = 0, unitA = 1, unitB = 3, fused = 3),
             ),
         ),
     )
@@ -77,4 +80,19 @@ internal object CleanPullCorpus {
     fun stream(session: Session, set: Int, role: String): List<ImuSample>? = CleanPullCorpus::class.java
         .getResourceAsStream("/live-cleanpull/${session.dir}/set%02d-imu-$role.csv".format(set))
         ?.use { ImuCsv.decode(it.readBytes().decodeToString()) }
+
+    /** The other role on a two-unit bar. */
+    fun partnerOf(role: String): String = if (role == "a") "b" else "a"
+
+    /**
+     * Both units' frames of [set] in arrival order, each tagged 0 for the
+     * armed unit and 1 for its partner -- the order the two collectors hand
+     * them to `RecordViewModel`, as near as the stamps say. Ties keep the armed
+     * unit first; nothing records which arrived first within one millisecond.
+     */
+    fun interleaved(session: Session, set: Int): List<Pair<Int, ImuSample>> {
+        val armed = stream(session, set, session.armedRole).orEmpty().map { 0 to it }
+        val partner = stream(session, set, partnerOf(session.armedRole)).orEmpty().map { 1 to it }
+        return (armed + partner).sortedWith(compareBy({ it.second.timestampMs }, { it.first }))
+    }
 }

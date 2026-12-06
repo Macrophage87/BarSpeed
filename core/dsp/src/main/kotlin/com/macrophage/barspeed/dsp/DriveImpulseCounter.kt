@@ -53,6 +53,8 @@ import kotlin.math.max
  *   nothing else. That predicate reads the DECLARED geometry and excludes a
  *   lift declared stack-mounted, pulley-ratioed or horizontal; a machine set
  *   declared as free-weight vertical work at ratio 1 can still reach it.
+ *   From v0.2.4 an explosive pull that declares no mount runs one of these on
+ *   EACH unit, inside [ExplosivePullCounter], and counts a rep either calls.
  *
  * There is also no ROM term of any kind, so a short sharp jolt with no travel
  * -- a bar bumped on the rack -- is a rep to this class and is not one to

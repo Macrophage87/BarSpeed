@@ -87,7 +87,9 @@ data class LivePeak(
  *
  * ## Which run is a rep's
  *
- * A bar is made at each call of the live counter, at its ARRIVAL stamp, since
+ * A bar is made at each call of the live counter -- on an explosive pull that
+ * declares no mount, each rep [ExplosivePullCounter] counts from either
+ * unit, at the counted call's stamp -- at its ARRIVAL stamp, since
  * the two units' reconstructed clocks start at different frames. For each unit
  * it is the fastest positive run that ended within [LOOKBACK_MS] before the
  * call, or [SLACK_MS] after it -- the slack for the other unit's frames, which

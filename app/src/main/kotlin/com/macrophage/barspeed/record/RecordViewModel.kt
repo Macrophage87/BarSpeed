@@ -20,6 +20,7 @@ import com.macrophage.barspeed.dsp.CadencePlan
 import com.macrophage.barspeed.dsp.ExplosivePeak
 import com.macrophage.barspeed.dsp.ExplosivePeakMeter
 import com.macrophage.barspeed.dsp.ExplosivePeakText
+import com.macrophage.barspeed.dsp.ExplosivePullCounter
 import com.macrophage.barspeed.dsp.HoldRelease
 import com.macrophage.barspeed.dsp.LiftDirection
 import com.macrophage.barspeed.dsp.LivePeak
@@ -4676,6 +4677,13 @@ data class RecordState(
  * mid-set this count is made across a change of unit and the counter is
  * not reset at the switch; `sensors.analysedFellBack` on the exported row is
  * the only thing that says so.
+ *
+ * EXCEPT ON AN EXPLOSIVE PULL THAT DECLARES NO MOUNT, which counts from BOTH
+ * units (owner, 2026-12-06): `LiveRepCounters.bothUnits` builds an
+ * `ExplosivePullCounter`, [feedUnit] hands it every frame of each unit
+ * whichever stream is latched, and [counter] stays null so the latched
+ * stream counts nothing a second time. One unit streaming -- one armed, or
+ * the other silent -- is that unit's count alone.
  */
 private class SensorRepCounter {
     private var counter: LiveRepCounter? = null
@@ -4717,12 +4725,21 @@ private class SensorRepCounter {
      * the same lift; on a set nothing counts it is simply unused.
      */
     fun begin(setCounter: RepCounter, direction: LiftDirection, barMassKg: Double?) {
-        counter = LiveRepCounters.forCounted(setCounter, direction)
+        bothUnits = LiveRepCounters.bothUnits(setCounter, direction, barMassKg)
+        counter = if (bothUnits != null) null else LiveRepCounters.forCounted(setCounter, direction)
         called = 0
         correctionDelta = 0
         bars.clear()
-        meter = if (counter != null && direction.explosivePull) ExplosivePeakMeter(direction, barMassKg) else null
+        meter = bothUnits?.meter
+            ?: if (counter != null && direction.explosivePull) ExplosivePeakMeter(direction, barMassKg) else null
     }
+
+    /**
+     * The two-unit counter of an explosive pull that declares no mount, or
+     * null; see the class KDoc. Where set, it owns [meter] and tells it of each
+     * counted rep itself.
+     */
+    private var bothUnits: ExplosivePullCounter? = null
 
     /**
      * Live peak velocity and power per rep on an explosive pull the sensor
@@ -4746,8 +4763,27 @@ private class SensorRepCounter {
     val recordedPeaks: List<LivePeak>?
         get() = meter?.recorded()
 
-    /** One frame of unit [unit] (0 armed, 1 the other) to [meter]; true when a figure may have changed. */
-    fun feedPeaks(unit: Int, sample: ImuSample): Boolean = meter?.feed(unit, sample) == true
+    /**
+     * What one frame of unit [unit] (0 armed, 1 the other) did beyond the
+     * latched stream: [say] the count to say where the two-unit counter
+     * counted a rep, and [peaksChanged] where a peak figure may have changed.
+     */
+    class UnitFed(val say: Int?, val peaksChanged: Boolean)
+
+    /**
+     * One frame of unit [unit] to the two-unit counter where there is one, and
+     * otherwise to [meter] alone. [counts] is false where the sensor's voice
+     * does not run on this set, so the frame is measured and nothing counted --
+     * the gate the latched stream's count sits behind in `feedTracker`.
+     */
+    fun feedUnit(unit: Int, sample: ImuSample, counts: Boolean): UnitFed {
+        val both = bothUnits ?: return UnitFed(null, meter?.feed(unit, sample) == true)
+        val fed = both.feed(unit, sample, counts)
+        val call = fed.call as? RepCall.Speak ?: return UnitFed(null, fed.peaksChanged)
+        called = call.count
+        bars.onCall(call, fed.runs)
+        return UnitFed(shown(), fed.peaksChanged)
+    }
 
     /**
      * Rebuild the detector for a new geometry mid-set, and report the count the
@@ -4768,8 +4804,14 @@ private class SensorRepCounter {
      * A null [setCounter] cannot reach here -- the caller only rebuilds where a
      * tracker was running -- but [begin]'s own rule is reused rather than
      * restated, so a set with no live counter rebuilds to no live counter.
+     *
+     * A set counted from both units is left as it is. It cannot reach here
+     * either: a rebuild needs a declared stack mount, and [bothUnits] is only
+     * built where the lift declares none. Were it reached, building a
+     * [counter] beside [bothUnits] would count every rep twice.
      */
     fun rebuild(setCounter: RepCounter, direction: LiftDirection): Int {
+        if (bothUnits != null) return shown()
         counter = LiveRepCounters.forCounted(setCounter, direction)
         called = 0
         bars.onRebuild()
@@ -5565,22 +5607,26 @@ class RecordViewModel(app: Application) : AndroidViewModel(app) {
         imuBuffer += sample
         journal?.appendImu(sample)
         if (LiveFeedPolicy.feedsTracker(liveFeedNow(), armedSensors?.analysed)) feedTracker(sample)
-        feedPeaks(0, sample)
+        feedUnit(0, sample)
     }
 
     /** A frame from the unit that is NOT the armed one; see [liveFeedOf] (#210). */
     private fun onSecondarySample(sample: ImuSample) {
         if (LiveFeedPolicy.feedsTracker(liveFeedNow(), armedSecondaryRole ?: return)) feedTracker(sample)
-        feedPeaks(1, sample)
+        feedUnit(1, sample)
     }
 
     /**
-     * Each unit's frames to the explosive-pull meter, whichever unit feeds the
-     * readout: the figures are both units' mean. A rep's second unit can close
-     * its run after the call, so the figures are republished when one does.
+     * Each unit's frames to the explosive pull's two-unit counter and peak
+     * meter, whichever unit feeds the readout: an explosive pull that declares
+     * no mount is counted from both units, and the figures are both units'
+     * mean. A rep's second unit can close its run after the call, so the
+     * figures are republished when one does.
      */
-    private fun feedPeaks(unit: Int, sample: ImuSample) {
-        if (!sensorCounter.feedPeaks(unit, sample)) return
+    private fun feedUnit(unit: Int, sample: ImuSample) {
+        val fed = sensorCounter.feedUnit(unit, sample, counts = sensorVoiceRuns)
+        fed.say?.let(::saySensorCount)
+        if (fed.say != null || !fed.peaksChanged) return
         stateFlow.value = stateFlow.value.copy(
             explosivePeaks = sensorCounter.peaks,
             explosivePeakAverage = sensorCounter.peakAverage,

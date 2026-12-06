@@ -263,4 +263,27 @@ class LiveCounterPolicyTest {
         assertEquals(false, declaredCleanPull.copy(travelRatio = 2.0).isExplosivePull, "a pulley ratio")
         assertEquals(false, declaredCleanPull.copy(horizontal = true).isExplosivePull, "a horizontal pull")
     }
+
+    /**
+     * Only the drive-impulse counter -- an explosive pull -- runs on both
+     * units, and only where the lift declares no mount (owner, 2026-12-06).
+     * Every case as a literal.
+     */
+    @Test
+    fun `only an explosive pull with no declared mount counts from both units`() {
+        for (choice in LiveCounter.entries + listOf(null)) {
+            for (mountSpecific in listOf(false, true)) {
+                assertEquals(
+                    choice == LiveCounter.DRIVE_IMPULSE && !mountSpecific,
+                    LiveCounterPolicy.countsBothUnits(choice, mountSpecific),
+                    "$choice, mountSpecific=$mountSpecific",
+                )
+            }
+        }
+        assertEquals(true, LiveCounterPolicy.countsBothUnits(LiveCounter.DRIVE_IMPULSE, mountSpecific = false))
+        assertEquals(false, LiveCounterPolicy.countsBothUnits(LiveCounter.DRIVE_IMPULSE, mountSpecific = true))
+        assertEquals(false, LiveCounterPolicy.countsBothUnits(LiveCounter.CYCLE, mountSpecific = false))
+        assertEquals(false, LiveCounterPolicy.countsBothUnits(LiveCounter.LOCKOUT, mountSpecific = false))
+        assertEquals(false, LiveCounterPolicy.countsBothUnits(null, mountSpecific = false))
+    }
 }

@@ -2,6 +2,8 @@ package com.macrophage.barspeed.dsp
 
 import com.macrophage.barspeed.dsp.CleanPullCorpus.CleanPullSet
 import com.macrophage.barspeed.dsp.CleanPullCorpus.Session
+import com.macrophage.barspeed.model.RepCounter
+import kotlin.math.abs
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
@@ -49,10 +51,11 @@ import kotlin.test.assertTrue
  * ## What is pinned
  *
  * Per set, [CleanPullCorpus]'s columns: v0.2.2's rule on the armed unit (the
- * replay licence: it must reproduce `liveReps`) and [DriveImpulseCounter] --
- * v0.2.3's counter for an explosive pull -- on each unit alone. On
- * 2026-12-04 role `b` alone read 3, 3, 2, 3, 3 and role `a` alone 3, 3, 3,
- * 2, 1.
+ * replay licence: it must reproduce `liveReps`), [DriveImpulseCounter] on each
+ * unit alone, and [ExplosivePullCounter] -- what the app builds for a
+ * sensor-counted explosive pull -- on both. On 2026-12-04 role `b` alone
+ * read 3, 3, 2, 3, 3 and role `a` alone 3, 3, 3, 2, 1; both read 3 on every
+ * set.
  */
 class CleanPullFieldTest {
     private val direction = CleanPullCorpus.CLEAN_PULL.liftDirection()
@@ -69,15 +72,28 @@ class CleanPullFieldTest {
             .mapNotNull { counter.feed(tracker.feed(it), it.timestampMs) as? RepCall.Speak }
     }
 
+    /** What the app builds for a sensor-counted clean pull, fed both units in arrival order. */
+    private fun fused(session: Session, set: Int, windowMs: Long? = null): ExplosivePullCounter {
+        val counter = if (windowMs == null) {
+            LiveRepCounters.bothUnits(RepCounter.SENSOR, direction, massKg = null)
+                ?: error("a sensor-counted clean pull must count from both units")
+        } else {
+            ExplosivePullCounter(direction, massKg = null, windowMs = windowMs)
+        }
+        CleanPullCorpus.interleaved(session, set).forEach { (unit, sample) -> counter.feed(unit, sample) }
+        return counter
+    }
+
     /** Every enrolled set has its measured columns written in; see `CleanPullCorpus`, "Adding a session". */
     @Test
     fun `every enrolled set has its counts written in`() {
         each { session, set ->
-            val measured = listOf(set.v022, set.unitA, set.unitB)
+            val measured = listOf(set.v022, set.unitA, set.unitB, set.fused)
             assertTrue(
                 CleanPullCorpus.UNMEASURED !in measured,
                 "${label(session, set)}: write in v022=${v022(session, set.set)}, " +
-                    "unitA=${alone(session, set.set, "a")}, unitB=${alone(session, set.set, "b")}",
+                    "unitA=${alone(session, set.set, "a")}, unitB=${alone(session, set.set, "b")}, " +
+                    "fused=${fused(session, set.set).called}",
             )
         }
     }
@@ -113,6 +129,24 @@ class CleanPullFieldTest {
         }
     }
 
+    /** What the app counts on a clean pull now: both units, each pull once. */
+    @Test
+    fun `both units`() {
+        each { session, set ->
+            val counter = fused(session, set.set)
+            assertEquals(set.fused, counter.called, "${label(session, set)}: fused")
+            assertEquals(
+                listOf(set.armedAlone(session), set.partnerAlone(session)),
+                counter.calledByUnit,
+                "${label(session, set)}: each unit's own calls inside the fused counter",
+            )
+        }
+    }
+
+    private fun CleanPullSet.armedAlone(session: Session) = if (session.armedRole == "a") unitA else unitB
+
+    private fun CleanPullSet.partnerAlone(session: Session) = if (session.armedRole == "a") unitB else unitA
+
     /**
      * Whether either unit alone gets every enrolled set right by the owner's
      * hand count. On 2026-12-04 neither did: role b missed a pull of set 3 and
@@ -126,5 +160,77 @@ class CleanPullFieldTest {
             listOf(sets.all { it.unitA == it.handCount }, sets.all { it.unitB == it.handCount }),
             "whether role a, then role b, alone matched on every set",
         )
+    }
+
+    /**
+     * Which enrolled sets the fused count gets wrong by the owner's hand count:
+     * none on 2026-12-04. A later session that adds one is listed here by
+     * name rather than hidden in a band.
+     */
+    @Test
+    fun `the fused count against the owner's hand count`() {
+        val wrong = CleanPullCorpus.SESSIONS.flatMap { session ->
+            session.sets.filter { it.fused != it.handCount }.map { label(session, it) }
+        }
+        assertEquals(emptyList(), wrong, "sets whose fused count is not the hand count")
+    }
+
+    /**
+     * The window, measured. On one pull the two units' calls on 2026-12-04
+     * were at most [WIDEST_PAIR_MS] apart, and two calls of one unit at least
+     * [CLOSEST_OWN_MS]; [ExplosivePullCounter.COINCIDENCE_MS] sits between.
+     * Read off the units alone: each of role a's calls against role b's
+     * nearest call, where that is within 1 s.
+     */
+    @Test
+    fun `the coincidence window sits between the pair gap and the rep spacing`() {
+        val pairs = mutableListOf<Long>()
+        val own = mutableListOf<Long>()
+        CleanPullCorpus.SESSIONS.forEach { session ->
+            session.sets.forEach { set ->
+                val a = calls(DriveImpulseCounter(direction), session, set.set, "a").map { it.atTimestampMs }
+                val b = calls(DriveImpulseCounter(direction), session, set.set, "b").map { it.atTimestampMs }
+                listOf(a, b).forEach { unit -> own += unit.zipWithNext { x, y -> y - x } }
+                a.forEach { t -> b.minOfOrNull { abs(it - t) }?.takeIf { it < 1_000L }?.let(pairs::add) }
+            }
+        }
+        assertEquals(WIDEST_PAIR_MS, pairs.max(), "widest gap between the units' calls on one pull")
+        assertEquals(CLOSEST_OWN_MS, own.min(), "closest two calls of one unit")
+        assertTrue(WIDEST_PAIR_MS < ExplosivePullCounter.COINCIDENCE_MS)
+        assertTrue(ExplosivePullCounter.COINCIDENCE_MS < CLOSEST_OWN_MS)
+    }
+
+    /**
+     * The gate is what turns two units' calls into one count: with no window
+     * every paired pull counts twice, and a window narrower than the units'
+     * gap counts some twice.
+     */
+    @Test
+    fun `without the window a pull both units saw counts twice`() {
+        val session = CleanPullCorpus.SESSIONS.single { it.dir == "2026-12-04" }
+        assertEquals(listOf(6, 6, 5, 5, 4), session.sets.map { fused(session, it.set, windowMs = 0L).called }, "0 ms")
+        assertEquals(listOf(4, 3, 4, 3, 3), session.sets.map { fused(session, it.set, windowMs = 30L).called }, "30 ms")
+    }
+
+    /**
+     * The peak meter has one entry per counted rep, so the figures on screen
+     * line up with the count -- including set 3's middle pull, which role b
+     * missed and which v0.2.3, counting role b, gave no bar. How many units
+     * each figure is the mean of: two wherever both streams held a run.
+     */
+    @Test
+    fun `the peak meter has one figure per counted rep`() {
+        val session = CleanPullCorpus.SESSIONS.single { it.dir == "2026-12-04" }
+        val units = session.sets.map { set -> fused(session, set.set).meter.figures.map { it?.units } }
+        assertEquals(
+            listOf(listOf(2, 2, 2), listOf(2, 2, 2), listOf(2, 2, 2), listOf(2, 1, 2), listOf(2, 1, 1)),
+            units,
+            "units per figure, sets 1-5",
+        )
+    }
+
+    private companion object {
+        const val WIDEST_PAIR_MS = 53L
+        const val CLOSEST_OWN_MS = 2_636L
     }
 }
