@@ -16,8 +16,8 @@ import kotlin.test.assertTrue
  * the descriptions a reader weighs `sensor` counts by do, in the published
  * schema and in `PLAN_PROMPT`.
  *
- * Holds the tip literal, which moves at every mint, and the example's
- * version. WHERE THE FIGURES COME FROM, because `:core:model` cannot see
+ * Held the tip literal and the example's version until 1.29 moved them to
+ * `SchemaTwoSensorPullContractTest`. WHERE THE FIGURES COME FROM, because `:core:model` cannot see
  * `:core:dsp`'s corpus: 5, 5, 4, 2, 3, 3 and 3 and 4, 6, 5, 1, 4, 3 and 4 are
  * `SquatLockoutFieldTest`'s.
  */
@@ -40,19 +40,14 @@ class SchemaSquatLockoutContractTest {
         ) { "GuideScreen.kt is not on the test classpath - see the include filter in core/model/build.gradle.kts" }
             .readBytes().decodeToString()
 
+    /** RENAMED from `the exporter writes 1_28, which the schema and the example carry, ...` at 1.29. */
     @Test
-    fun `the exporter writes 1_28, which the schema and the example carry, and 1_27 is still readable`() {
+    fun `1_28 is accepted by the code and the schema, and 1_27 is still readable`() {
         val enum = properties().getValue("schemaVersion").jsonObject.getValue("enum").jsonArray
             .map { it.jsonPrimitive.content }
-        assertEquals("1.28", SessionExport.SCHEMA_VERSION, "the version the exporter writes")
-        assertTrue("1.28" in enum, "the published schema rejects the version the exporter writes")
+        assertTrue("1.28" in SessionExport.SUPPORTED_SCHEMA_VERSIONS, "1.28, shipped in v0.2.3, left the accepted set")
+        assertTrue("1.28" in enum, "the published schema rejects 1.28")
         assertTrue("1.27" in SessionExport.SUPPORTED_SCHEMA_VERSIONS, "1.27, shipped in v0.2.2, left the accepted set")
-        assertEquals(SessionExport.SUPPORTED_SCHEMA_VERSIONS, enum.toSet(), "the accepted versions drifted")
-        assertEquals(
-            "1.28",
-            document("examples/session-export.example.json").getValue("schemaVersion").jsonPrimitive.content,
-            "the example declares a version other than the tip",
-        )
     }
 
     @Test

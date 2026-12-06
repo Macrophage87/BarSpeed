@@ -54,7 +54,10 @@ class SchemaLivePeaksContractTest {
             "DATABASE_VERSION does NOT move",
             "'1150 watts'",
         ).forEach { assertTrue(it in entry, "the further 1.28 entry does not state: $it") }
-        assertEquals("1.28", SessionExport.SCHEMA_VERSION, "a further entry, not a mint")
+        assertTrue(
+            log.indexOf("FURTHER 1.28 ENTRY") < log.indexOf("1.29 (explosive pull, both sensors)"),
+            "a further 1.28 entry, filed before the 1.29 mint",
+        )
     }
 
     @Test
