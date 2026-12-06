@@ -301,7 +301,11 @@ class CleanPullFieldTest {
      * set 3 at the shortest lead, which reads 2 of 3. With it most lose pulls,
      * because the top of a pull reads as free fall and the next drive starts
      * inside [DspConfig.landingWindowS] of it. Synthetic: no lifter pulled at
-     * these spacings.
+     * these spacings. The splice removes the bar's descent, so a pull's float
+     * ends only 50 to 500 ms plus what is left of [SPLICE_AFTER_CALL_MS]
+     * before the next drive. A real touch-and-go pull cannot be lowered that
+     * fast, so these spacings bound the rule's loss from above at a given
+     * call spacing.
      */
     @Test
     fun `pulls spliced closer together are lost to the landing rule`() {

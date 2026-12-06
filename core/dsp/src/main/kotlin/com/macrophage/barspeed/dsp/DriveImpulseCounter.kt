@@ -79,7 +79,9 @@ import kotlin.math.max
  * about 1 to 2 s apart, touch-and-go or from the hang, can be lost on a unit
  * that read the float: spliced from the captures' own pulls 1.0 to 1.8 s
  * apart, most sets lose pulls. Neither capture holds such a set.
- * `CleanPullFieldTest` pins both.
+ * `CleanPullFieldTest` pins both. The owner resets every clean pull on the
+ * floor ("No, always reset on the floor", 2026-12-06), so touch-and-go and
+ * hang pulls are not supported by this rule rather than fixed in it.
  *
  * ## The frame, which is the one thing easy to get wrong here
  *
