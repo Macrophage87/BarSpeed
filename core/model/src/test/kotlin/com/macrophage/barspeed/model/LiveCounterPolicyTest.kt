@@ -265,25 +265,54 @@ class LiveCounterPolicyTest {
     }
 
     /**
-     * Only the drive-impulse counter -- an explosive pull -- runs on both
-     * units, and only where the lift declares no mount (owner, 2026-12-06).
-     * Every case as a literal.
+     * A barbell's explosive pull is one whose id names no kettlebell or
+     * dumbbell (owner, 2026-12-06: "Hold, turn it off for kettlebells").
      */
     @Test
-    fun `only an explosive pull with no declared mount counts from both units`() {
+    fun `a kettlebell or dumbbell explosive pull is not a barbell's`() {
+        fun pull(id: String) = ExerciseDef(id, id, StartPhase.CONCENTRIC, ExerciseKind.EXPLOSIVE)
+        for (id in listOf("clean", "power_clean", "snatch", "power_snatch")) {
+            assertEquals(true, ExerciseDef.resolvedById(id).isBarbellPull, id)
+        }
+        assertEquals(true, pull("clean_pull").isBarbellPull, "a plan's clean pull")
+        for (id in listOf("kettlebell_snatch", "kettlebell_clean")) {
+            assertEquals(false, ExerciseDef.resolvedById(id).isBarbellPull, id)
+        }
+        for (id in listOf("kb_snatch", "kettlebells_clean", "dumbbell_snatch", "db_clean", "single_arm_db_snatch")) {
+            assertEquals(false, pull(id).isBarbellPull, id)
+        }
+        assertEquals(true, pull("dbl_clean").isBarbellPull, "a whole token only: dbl is not db")
+        for (id in listOf("push_press", "kettlebell_swing", "back_squat", "deadlift")) {
+            assertEquals(false, ExerciseDef.resolvedById(id).isBarbellPull, "$id, not an explosive pull")
+        }
+    }
+
+    /**
+     * Only the drive-impulse counter -- an explosive pull -- runs on both
+     * units, only where the lift declares no mount (owner, 2026-12-06), and
+     * only on a barbell's pull: a kettlebell or dumbbell one counts from one
+     * stream, as in v0.2.3 (owner, 2026-12-06). Every case as a literal.
+     */
+    @Test
+    fun `only a barbell's explosive pull with no declared mount counts from both units`() {
         for (choice in LiveCounter.entries + listOf(null)) {
             for (mountSpecific in listOf(false, true)) {
-                assertEquals(
-                    choice == LiveCounter.DRIVE_IMPULSE && !mountSpecific,
-                    LiveCounterPolicy.countsBothUnits(choice, mountSpecific),
-                    "$choice, mountSpecific=$mountSpecific",
-                )
+                for (barbellPull in listOf(false, true)) {
+                    assertEquals(
+                        choice == LiveCounter.DRIVE_IMPULSE && !mountSpecific && barbellPull,
+                        LiveCounterPolicy.countsBothUnits(choice, mountSpecific, barbellPull),
+                        "$choice, mountSpecific=$mountSpecific, barbellPull=$barbellPull",
+                    )
+                }
             }
         }
-        assertEquals(true, LiveCounterPolicy.countsBothUnits(LiveCounter.DRIVE_IMPULSE, mountSpecific = false))
-        assertEquals(false, LiveCounterPolicy.countsBothUnits(LiveCounter.DRIVE_IMPULSE, mountSpecific = true))
-        assertEquals(false, LiveCounterPolicy.countsBothUnits(LiveCounter.CYCLE, mountSpecific = false))
-        assertEquals(false, LiveCounterPolicy.countsBothUnits(LiveCounter.LOCKOUT, mountSpecific = false))
-        assertEquals(false, LiveCounterPolicy.countsBothUnits(null, mountSpecific = false))
+        val drive = LiveCounter.DRIVE_IMPULSE
+        assertEquals(true, LiveCounterPolicy.countsBothUnits(drive, mountSpecific = false, barbellPull = true))
+        assertEquals(false, LiveCounterPolicy.countsBothUnits(drive, mountSpecific = false, barbellPull = false))
+        assertEquals(false, LiveCounterPolicy.countsBothUnits(drive, mountSpecific = true, barbellPull = true))
+        for (other in listOf(LiveCounter.CYCLE, LiveCounter.LOCKOUT, null)) {
+            val both = LiveCounterPolicy.countsBothUnits(other, mountSpecific = false, barbellPull = true)
+            assertEquals(false, both, "$other")
+        }
     }
 }

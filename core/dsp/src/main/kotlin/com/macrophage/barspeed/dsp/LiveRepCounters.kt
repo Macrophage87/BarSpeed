@@ -50,7 +50,22 @@ object LiveRepCounters {
      */
     fun forCounted(counter: RepCounter, direction: LiftDirection, config: DspConfig = DspConfig()): LiveRepCounter? =
         LiveCounterPolicy.counterFor(counter, squat = direction.squat, explosivePull = direction.explosivePull)
-            ?.let { of(it, direction, config) }
+            ?.let { of(it, direction, landingRuled(direction, config)) }
+
+    /**
+     * [config] with the drive-impulse counter's landing rule off where the
+     * explosive pull is not a barbell's ([LiftDirection.barbellPull]): a
+     * kettlebell or dumbbell snatch or clean counts as v0.2.3 counted it.
+     */
+    private fun landingRuled(direction: LiftDirection, config: DspConfig): DspConfig =
+        if (direction.explosivePull && !direction.barbellPull) {
+            config.copy(landingWindowS = NO_LANDING_RULE_S)
+        } else {
+            config
+        }
+
+    /** A negative [DspConfig.landingWindowS]: the landing rule off. */
+    private const val NO_LANDING_RULE_S = -1.0
 
     /**
      * A set's live counters: [bothUnits] where the set counts from both
@@ -75,8 +90,8 @@ object LiveRepCounters {
      * The two-unit counter for a set counted by [counter], or null where the
      * set counts from one stream through [forCounted].
      *
-     * `LiveCounterPolicy.countsBothUnits` decides it: an explosive pull that
-     * declares no mount a unit could differ in. [massKg] is the bar load the
+     * `LiveCounterPolicy.countsBothUnits` decides it: a barbell's explosive
+     * pull that declares no mount a unit could differ in. [massKg] is the bar load the
      * peak meter inside it computes power from, null on a bodyweight lift. A
      * caller that builds this must not also feed a counter from [forCounted],
      * or every rep is counted twice.
@@ -92,7 +107,7 @@ object LiveRepCounters {
             squat = direction.squat,
             explosivePull = direction.explosivePull,
         )
-        return if (LiveCounterPolicy.countsBothUnits(choice, direction.mountSpecific)) {
+        return if (LiveCounterPolicy.countsBothUnits(choice, direction.mountSpecific, direction.barbellPull)) {
             ExplosivePullCounter(direction, massKg, config)
         } else {
             null

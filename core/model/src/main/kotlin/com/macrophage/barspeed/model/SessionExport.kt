@@ -3339,8 +3339,8 @@ data class SessionExport(
          * it. The plan schema is untouched. PINNED by
          * `SchemaLivePeaksContractTest`.
          *
-         * 1.29 (explosive pull, both sensors) MINTS NO KEY: from v0.2.4 an
-         * explosive pull the sensor counts, on a bar carrying two sensors
+         * 1.29 (explosive pull, both sensors) MINTS NO KEY: from v0.2.4 a
+         * barbell's explosive pull the sensor counts, on a bar carrying two sensors
          * with no inversion declared, is counted live from BOTH by
          * `ExplosivePullCounter` -- the drive-impulse detector on each, a rep
          * counted when either calls one, a call within 1 s of the other
@@ -3351,7 +3351,10 @@ data class SessionExport(
          * 0.65 s of the bar's free fall is a landing and is not counted
          * (`DspConfig.landingWindowS`): on the owner's 2026-12-06 clean
          * pulls, three a set by his count, v0.2.3 called 3, 5, 4, 4 and 4 off
-         * landings, and the rule replays 3 on all five. The descriptions of
+         * landings, and the rule replays 3 on all five. A kettlebell or
+         * dumbbell snatch or clean (`ExerciseDef.isBarbellPull`, read off the
+         * id) is counted as in 1.28, from one sensor with no landing rule
+         * (owner, 2026-12-06). The descriptions of
          * `repsSource` and `liveReps`, and `PLAN_PROMPT`'s copy, say so. A
          * MINT and not a further 1.28 entry: v0.2.3 shipped 1.28. NOT
          * RETROACTIVE. No key is added, removed, renamed or retyped,

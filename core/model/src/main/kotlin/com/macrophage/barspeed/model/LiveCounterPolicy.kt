@@ -253,7 +253,11 @@ object LiveCounterPolicy {
      * on on the partner unit at a switch (`LiveFallbackPolicy.atSwitch`).
      * Every other lift and counter is unchanged: one stream, the armed unit's
      * or the partner's after a switch.
+     *
+     * [barbellPull] is `ExerciseDef.isBarbellPull`: false for a kettlebell or
+     * dumbbell explosive pull, which counts from one stream as in v0.2.3
+     * (owner, 2026-12-06: "Hold, turn it off for kettlebells").
      */
-    fun countsBothUnits(choice: LiveCounter?, mountSpecific: Boolean): Boolean =
-        choice == LiveCounter.DRIVE_IMPULSE && !mountSpecific
+    fun countsBothUnits(choice: LiveCounter?, mountSpecific: Boolean, barbellPull: Boolean): Boolean =
+        choice == LiveCounter.DRIVE_IMPULSE && !mountSpecific && barbellPull
 }

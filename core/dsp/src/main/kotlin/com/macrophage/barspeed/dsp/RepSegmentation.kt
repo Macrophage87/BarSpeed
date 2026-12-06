@@ -55,6 +55,12 @@ data class LiftDirection(
      * [squat] is.
      */
     val explosivePull: Boolean = false,
+    /**
+     * The explosive pull is a barbell's, [ExerciseDef.isBarbellPull]. Read
+     * only by [LiveRepCounters]: false runs the drive-impulse counter as
+     * v0.2.3 did, on one stream with no landing rule.
+     */
+    val barbellPull: Boolean = false,
 ) {
     /**
      * The plane to actually measure in. A stack-mounted sensor moves up and
@@ -195,6 +201,7 @@ fun ExerciseDef.liftDirection(): LiftDirection = LiftDirection(
     sensorOnStack = sensorOnStack,
     squat = isSquat,
     explosivePull = isExplosivePull,
+    barbellPull = isBarbellPull,
 )
 
 /** One segmented rep, expressed as index spans into the [VelocitySeries]. */

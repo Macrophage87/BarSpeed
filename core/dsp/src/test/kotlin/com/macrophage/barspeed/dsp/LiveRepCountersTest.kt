@@ -183,14 +183,15 @@ class LiveRepCountersTest {
     }
 
     /**
-     * Which sets count from both units (owner, 2026-12-06): an explosive pull
-     * the sensor counts that declares no mount, and nothing else. A pull
+     * Which sets count from both units (owner, 2026-12-06): a barbell's
+     * explosive pull the sensor counts that declares no mount, and nothing
+     * else; a kettlebell or dumbbell one keeps one stream, as in v0.2.3. A pull
      * declared inverted keeps one stream, because the partner's mounting is
      * not declared; every other lift keeps one stream; a set the sensor does
      * not count gets neither.
      */
     @Test
-    fun `bothUnits arms only an explosive pull that declares no mount`() {
+    fun `bothUnits arms only a barbell's explosive pull that declares no mount`() {
         fun both(direction: LiftDirection, counter: RepCounter = RepCounter.SENSOR) =
             LiveRepCounters.bothUnits(counter, direction, massKg = 60.0)
         for (id in listOf("clean", "power_clean", "snatch", "power_snatch")) {
@@ -201,6 +202,9 @@ class LiveRepCountersTest {
         assertNull(both(cleanPull.copy(sensorInverted = true).liftDirection()), "a clean pull declared inverted")
         for (id in listOf("push_press", "kettlebell_swing", "back_squat", "deadlift", "bench_press")) {
             assertNull(both(ExerciseDef.resolvedById(id).liftDirection()), id)
+        }
+        for (lift in notBarbell()) {
+            assertNull(both(lift.liftDirection()), "${lift.id}, not a barbell's pull")
         }
         for (counter in RepCounter.entries - RepCounter.SENSOR) {
             assertNull(both(cleanPull.liftDirection(), counter), "$counter")
@@ -217,7 +221,7 @@ class LiveRepCountersTest {
     fun `forSet never arms the one-stream counter beside the two-unit one`() {
         val cleanPull = ExerciseDef("clean_pull", "Clean Pull", StartPhase.CONCENTRIC, ExerciseKind.EXPLOSIVE)
         val lifts = listOf("clean", "snatch", "push_press", "back_squat", "deadlift", "bench_press")
-            .map { ExerciseDef.resolvedById(it) } + cleanPull + cleanPull.copy(sensorInverted = true)
+            .map { ExerciseDef.resolvedById(it) } + cleanPull + cleanPull.copy(sensorInverted = true) + notBarbell()
         for (lift in lifts) {
             for (counter in RepCounter.entries) {
                 val direction = lift.liftDirection()
@@ -233,6 +237,49 @@ class LiveRepCountersTest {
             }
         }
         assertTrue(LiveRepCounters.forSet(RepCounter.SENSOR, cleanPull.liftDirection(), 60.0).bothUnits != null)
+    }
+
+    /** Explosive pulls that are not a barbell's: a kettlebell's or a dumbbell's, by id. */
+    private fun notBarbell(): List<ExerciseDef> =
+        listOf("kettlebell_snatch", "kettlebell_clean").map { ExerciseDef.resolvedById(it) } +
+            listOf("dumbbell_snatch", "db_clean").map {
+                ExerciseDef(it, it, StartPhase.CONCENTRIC, ExerciseKind.EXPLOSIVE)
+            }
+
+    /**
+     * A kettlebell or dumbbell snatch or clean counts as v0.2.3 counted it:
+     * one stream, the drive-impulse counter with no landing rule. On the
+     * owner's 2026-12-06 clean pulls, the armed unit's stream replayed under a
+     * kettlebell's or dumbbell's direction calls v0.2.3's own live count, 3,
+     * 5, 4, 4 and 4, off the bar landing on the mat; the same stream through
+     * a clean's one-stream counter calls 3 on every set. The geometry is the
+     * same, so the difference is the landing rule.
+     */
+    @Test
+    fun `a kettlebell or dumbbell pull counts one stream with no landing rule`() {
+        val session = CleanPullCorpus.SESSIONS.single { it.dir == "2026-12-06" }
+        fun replayed(counter: LiveRepCounter, direction: LiftDirection, set: Int): Int {
+            val tracker = StreamingSetTracker.forLift(direction)
+            return CleanPullCorpus.stream(session, set, session.armedRole)
+                .count { counter.feed(tracker.feed(it), it.timestampMs) is RepCall.Speak }
+        }
+        for (lift in notBarbell()) {
+            val direction = lift.liftDirection()
+            val counts = session.sets.map { set ->
+                val counters = LiveRepCounters.forSet(RepCounter.SENSOR, direction, massKg = 60.0)
+                assertNull(counters.bothUnits, "${lift.id}: one stream")
+                val counter = checkNotNull(counters.single) { "${lift.id}: a sensor-counted set arms a counter" }
+                assertTrue(counter is DriveImpulseCounter, "${lift.id}: the drive-impulse counter")
+                replayed(counter, direction, set.set)
+            }
+            assertEquals(listOf(3, 5, 4, 4, 4), counts, "${lift.id}: v0.2.3's liveReps")
+        }
+        assertEquals(listOf(3, 5, 4, 4, 4), session.sets.map { it.liveReps }, "v0.2.3's liveReps, as enrolled")
+        val clean = ExerciseDef.resolvedById("clean").liftDirection()
+        val counts = session.sets.map { set ->
+            replayed(checkNotNull(LiveRepCounters.forCounted(RepCounter.SENSOR, clean)), clean, set.set)
+        }
+        assertEquals(List(5) { 3 }, counts, "a clean's one-stream counter: the landing rule runs")
     }
 
     private companion object {

@@ -117,6 +117,26 @@ data class ExerciseDef(
             !sensorOnStack && !horizontal && travelRatio == 1.0
 
     /**
+     * True for an [isExplosivePull] whose id does not name a kettlebell or a
+     * dumbbell: no snake_case token "kettlebell", "kb", "dumbbell" or "db".
+     *
+     * It decides two things in `LiveRepCounters`: whether the set counts from
+     * both units, and whether the drive-impulse counter's landing rule runs.
+     * Both were fitted on the owner's barbell clean pulls alone. A kettlebell
+     * snatch or clean done continuously drops from the top into the
+     * backswing, which may read as the free fall the landing rule waits for,
+     * and no kettlebell capture exists. So the owner ruled (2026-12-06, "Hold,
+     * turn it off for kettlebells") that those lifts count as v0.2.3 counted
+     * them: one stream, no landing rule.
+     *
+     * Read off the id, because no field says what the lifter holds: a
+     * kettlebell or dumbbell lift whose id names neither word is taken for a
+     * barbell, and the landing rule and both units run on it.
+     */
+    val isBarbellPull: Boolean
+        get() = isExplosivePull && NOT_BARBELL.none { tokens(id).name(it) }
+
+    /**
      * True when the lift begins at the top of its range, so the first movement
      * of every rep is downward. This is what the voice guide announces and what
      * the tempo digits are positioned against.
@@ -517,6 +537,9 @@ data class ExerciseDef(
          * ought to veto an explosive one.
          */
         private val SLOW_LIFT_VETO = listOf("deadlift", "rdl", "romanian", "row")
+
+        /** The id words that make an explosive pull not a barbell's; see [isBarbellPull]. */
+        private val NOT_BARBELL = listOf("kettlebell", "kb", "dumbbell", "db")
 
         private fun tokens(id: String): List<String> = id.lowercase().split('_')
 

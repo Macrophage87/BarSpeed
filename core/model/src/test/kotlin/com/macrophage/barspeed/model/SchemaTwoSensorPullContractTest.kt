@@ -77,6 +77,9 @@ class SchemaTwoSensorPullContractTest {
             "DATABASE_VERSION does NOT move",
             "within 0.65 s of the bar's free fall",
             "3, 5, 4, 4 and 4",
+            "a barbell's explosive pull",
+            "kettlebell, kb, dumbbell or db",
+            "counted as in 1.28, from one sensor with no landing rule",
         ).forEach { assertTrue(it in entry, "the 1.29 entry does not state: $it") }
     }
 
@@ -98,6 +101,9 @@ class SchemaTwoSensorPullContractTest {
                 "A LANDING IS NOT A REP",
                 "within 0.65 s of the bar's free fall",
                 "3, 5, 4, 4 and 4",
+                "on a barbell's pull",
+                "kettlebell, kb, dumbbell or db",
+                "counted as in 1.28, from one sensor with no landing rule",
             ).forEach { assertTrue(it.lowercase() in text.lowercase(), "$name does not state: $it") }
         }
     }
@@ -105,5 +111,6 @@ class SchemaTwoSensorPullContractTest {
     @Test
     fun `liveReps says an explosive pull counts on both sensors from v0_2_4`() {
         assertTrue("from v0.2.4 (1.29), with two sensors on the bar" in setKey("liveReps"), "liveReps")
+        assertTrue("a barbell's pull only" in setKey("liveReps"), "liveReps: other pulls on one sensor")
     }
 }
