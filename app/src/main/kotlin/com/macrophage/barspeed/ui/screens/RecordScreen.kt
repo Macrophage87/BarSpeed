@@ -3869,8 +3869,10 @@ internal fun RestingStage(state: RecordState, viewModel: RecordViewModel) {
     // immediately below with the change struck into it.
     //
     // The move changes which side of this row its own inputs sit on, and that
-    // is the part worth reading twice. Four of them are written by rest-screen
-    // controls, and since #236 ALL FOUR are drawn BELOW it. THREE -- the
+    // is the part worth reading twice. Five of them are written by rest-screen
+    // controls (see [NextSetNudgeSection]'s KDoc for which), and since #236
+    // the four named here are drawn BELOW it; the fifth, the plan-raise
+    // input, moves when SKIP SET (also below) replaces the next slot. THREE -- the
     // warm-up toggle, the effort re-rating and the rep and duration
     // corrections -- are inside LastSetDetail and, since #237, one tap further
     // away behind its Correct button rather than inline under it. The FOURTH,

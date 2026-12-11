@@ -241,10 +241,10 @@ object NextSetNudgePolicy {
         unit: WeightUnit,
         planRaisesNext: Boolean,
     ): List<NextSetNudge> {
-        // Two statements rather than one four-term condition, each carrying the
-        // pair that belongs together: first whether the lifter claimed more was
-        // possible on a set they actually completed, then whether there is
-        // anything of theirs to raise it on.
+        // Three statements rather than one five-term condition, each carrying
+        // what belongs together: whether the lifter claimed more was possible
+        // on a set they actually completed, whether there is anything of
+        // theirs to raise it on, and whether the plan has already raised it.
         if (tier == null || failed) return emptyList()
         if (warmup || setsLeftInExercise <= 0) return emptyList()
         if (planRaisesNext) return emptyList()
@@ -280,6 +280,13 @@ object NextSetNudgePolicy {
      * also false, so a 5x5 at one load or a 10 / 8 / 6 rep scheme is offered
      * the grid exactly as before.
      *
+     * TWO CASES ARE LEFT AS THEY WERE, named so the omission is deliberate. A
+     * bodyweight ladder whose first set declares no load (BW, then +10 kg,
+     * then +20 kg) reads its first step as undeclared and still offers the
+     * grid after set 1. A left/right ladder (L/R 20, L/R 25) is flat from each
+     * left set to its right set, so the grid still shows after a left set and
+     * its tile raises the right side only, as it did before this rule.
+     *
      * Only the progression's own dimension is read. A block that holds load
      * and steps reps up still offers load tiles on a WEIGHT exercise: the plan
      * raised something, but not the thing these tiles would add to.
@@ -293,17 +300,18 @@ object NextSetNudgePolicy {
         }
 
     /**
-     * Strictly more, past a tolerance far below any plate. Two slots written
-     * with the same figure convert to the same kilograms bit for bit, but the
-     * tolerance keeps a flat block flat should either side ever be rounded on
-     * its way in.
+     * Strictly more by over 50 g. That is below the smallest real step a plan
+     * can declare (a single 0.25 lb microplate is about 113 g) and above the
+     * 3 g residue `SetLoadPolicy` documents between `load_kg: 40.82` and
+     * `load_lb: 90`, so one bar written in two units stays flat. Reps and
+     * seconds are whole numbers, so the tolerance changes nothing for them.
      */
     private fun raises(finished: Double?, next: Double?): Boolean {
         if (finished == null || next == null) return false
         return next - finished > RAISE_TOLERANCE
     }
 
-    private const val RAISE_TOLERANCE = 1e-6
+    private const val RAISE_TOLERANCE = 0.05
 
     /**
      * Which of [options]' tiles the rung suggests first, or null when the grid

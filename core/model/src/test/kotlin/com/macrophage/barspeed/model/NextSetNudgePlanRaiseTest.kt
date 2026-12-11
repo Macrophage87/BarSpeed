@@ -78,6 +78,26 @@ class NextSetNudgePlanRaiseTest {
     }
 
     @Test
+    fun `one bar written in kilograms then pounds stays flat`() {
+        val kg = PlannedTargets(40.82, 5, null)
+        val lb = PlannedTargets(lb(90.0), 5, null)
+        assertFalse(NextSetNudgePolicy.planRaisesNext(ProgressionKind.WEIGHT, kg, lb))
+        assertFalse(NextSetNudgePolicy.planRaisesNext(ProgressionKind.WEIGHT, lb, kg))
+    }
+
+    @Test
+    fun `a step of exactly the tolerance is not a raise, and a quarter-pound plate is`() {
+        assertFalse(
+            NextSetNudgePolicy.planRaisesNext(
+                ProgressionKind.WEIGHT,
+                PlannedTargets(0.0, 5, null),
+                PlannedTargets(0.05, 5, null),
+            ),
+        )
+        assertTrue(NextSetNudgePolicy.planRaisesNext(ProgressionKind.WEIGHT, load(135.0), load(135.25)))
+    }
+
+    @Test
     fun `an exercise that holds everything is never a raise`() {
         assertFalse(NextSetNudgePolicy.planRaisesNext(ProgressionKind.NONE, load(135.0), load(155.0)))
     }

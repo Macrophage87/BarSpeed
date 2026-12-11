@@ -59,12 +59,17 @@ import com.macrophage.barspeed.ui.components.SectionCaption
  * #143 fixed the carry it described.** `standingStatedAddedKg` no longer
  * requires the two slots' frozen declarations to be equal. Where they differ
  * it carries the DISTANCE between the statement and the declaration it was
- * made on, so on a 60 / 80 / 100 block a tile tapped for +10 reaches 90 and
- * then 110: the block still steps by the plan's own differences and the ten
- * pounds stay on. That is the reading this grid was always making -- its tiles
- * are increments, and `NextSetNudgePolicy.bumpedLoadKg` is `current +
- * nudge.amount` -- so the tile now means the same thing on a stepping block as
- * on a flat one.
+ * made on, so on a 60 / 60 / 80 block a tile tapped for +10 after the first
+ * set makes the second 70 and the third 90: the block still steps by the
+ * plan's own difference and the ten pounds stay on. That is the reading this
+ * grid was always making -- its tiles are increments, and
+ * `NextSetNudgePolicy.bumpedLoadKg` is `current + nudge.amount`.
+ *
+ * Since v0.2.5 the grid is not drawn at all where the plan's frozen
+ * declaration already raises the next set
+ * (`NextSetNudgePolicy.planRaisesNext`, the owner's 2026-12-11 ruling), so a
+ * tile is only ever tapped before a step the plan holds level or lowers; the
+ * carry above still applies to the later steps of the block.
  *
  * The carry itself is still `SetLoadPolicy.standingStatedAddedKg`'s answer and
  * not this file's, and the reps and hold tiles are unchanged: they go on
@@ -99,7 +104,7 @@ import com.macrophage.barspeed.ui.components.SectionCaption
  * draws changed with the move (#214's rule is untouched); only where the
  * column puts it.
  *
- * FOUR OF ITS INPUTS ARE WRITTEN DURING REST, so this row can appear or vanish
+ * FIVE OF ITS SEVEN INPUTS ARE WRITTEN DURING REST, so this row can appear or vanish
  * part-way through one and shift what is drawn below it. `toggleLastSetWarmup`
  * writes `lastSetWarmupMark` through `applyWarmupMark`; `ratedState` writes
  * `lastSetRpe` and `lastSetFailed`; `applyCountAndRating` and
@@ -116,7 +121,16 @@ import com.macrophage.barspeed.ui.components.SectionCaption
  * AFTER this row rather than before it. Acting on any of them can move the
  * next target under the finger that acted.
  *
- * A FIFTH WRITER NOW SITS ABOVE THIS ROW, so "all four are below it" is no
+ * THE PLAN-RAISE INPUT IS WRITTEN DURING REST TOO. `planRaisesNext`
+ * compares the finished slot against `nextSlot`, and `skipUpcomingSet`
+ * replaces `nextSlot` through `skippedState`, so on 135 / 135 / 155 skipping
+ * set 2 makes this row vanish and on 135 / 155 / 135 it makes it appear.
+ * `skippedState`, `removedState` and `jumpedToExerciseState` also change the
+ * queue `setsLeftInExercise` is counted off. `SkipSetSection` is drawn below
+ * this row and acts through a confirm dialog; whether the reflow lands under a
+ * finger is a [Field] question, not a property claimed here.
+ *
+ * A FURTHER WRITER NOW SITS ABOVE THIS ROW, so "all four are below it" is no
  * longer the whole picture. `RestEffortPromptSection` (#283) asks a hold THAT
  * RAN ITS CLOCK how hard it was -- and only such a hold, since the owner's rule
  * on #283 asks nothing of a failed set -- drawn from `RestingStage` above this
