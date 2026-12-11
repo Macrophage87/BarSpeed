@@ -20,8 +20,8 @@ android {
         applicationId = "com.macrophage.barspeed"
         minSdk = 26
         targetSdk = 36
-        versionCode = 66
-        versionName = "0.2.4"
+        versionCode = 67
+        versionName = "0.2.5"
     }
 
     signingConfigs {
