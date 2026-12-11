@@ -22,6 +22,7 @@ import androidx.compose.ui.unit.dp
 import com.macrophage.barspeed.model.HeadroomTier
 import com.macrophage.barspeed.model.NextSetNudge
 import com.macrophage.barspeed.model.NextSetNudgePolicy
+import com.macrophage.barspeed.model.PlannedTargets
 import com.macrophage.barspeed.model.ProgressionKind
 import com.macrophage.barspeed.model.WarmupMarkPolicy
 import com.macrophage.barspeed.record.RecordState
@@ -182,6 +183,14 @@ internal fun NextSetNudgeSection(state: RecordState, viewModel: RecordViewModel)
             ),
             progression = finished.progression,
             unit = state.weightUnit,
+            // The plan's frozen declarations for the two slots, never the
+            // boxes: a programmed step up means the grid stays away.
+            planRaisesNext =
+            NextSetNudgePolicy.planRaisesNext(
+                finished.progression,
+                PlannedTargets(finished.plannedLoadKg, finished.plannedReps, finished.plannedDurationS),
+                PlannedTargets(next.plannedLoadKg, next.plannedReps, next.plannedDurationS),
+            ),
         )
     if (options.isEmpty()) return
     // Which of them the rung puts first, or null where the rule declines to

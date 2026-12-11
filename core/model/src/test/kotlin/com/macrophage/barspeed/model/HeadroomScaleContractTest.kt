@@ -128,6 +128,7 @@ class HeadroomScaleContractTest {
                 setsLeftInExercise = 3,
                 progression = ProgressionKind.WEIGHT,
                 unit = WeightUnit.LB,
+                planRaisesNext = false,
             )
         HeadroomTier.entries.forEach {
             val pick = NextSetNudgePolicy.suggestedStep(it, offered)

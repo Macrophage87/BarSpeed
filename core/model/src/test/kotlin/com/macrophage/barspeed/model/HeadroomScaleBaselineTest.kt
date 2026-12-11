@@ -125,6 +125,7 @@ class HeadroomScaleBaselineTest {
                         setsLeftInExercise = 3,
                         progression = progression,
                         unit = WeightUnit.LB,
+                        planRaisesNext = false,
                     ).map { it.label }
                 }
             assertEquals(

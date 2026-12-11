@@ -27,7 +27,8 @@ class NextSetNudgeOptionsTest {
         setsLeft: Int = 3,
         progression: ProgressionKind = ProgressionKind.WEIGHT,
         unit: WeightUnit = WeightUnit.LB,
-    ) = NextSetNudgePolicy.options(tier, failed, warmup, setsLeft, progression, unit)
+        planRaisesNext: Boolean = false,
+    ) = NextSetNudgePolicy.options(tier, failed, warmup, setsLeft, progression, unit, planRaisesNext)
 
     // ---- the weight kind, which is also the default when the key is absent ----
 

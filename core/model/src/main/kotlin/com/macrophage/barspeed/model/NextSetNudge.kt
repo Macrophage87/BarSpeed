@@ -132,6 +132,13 @@ data class NextSetNudge(
  * - sets are left on the exercise. There is nothing to raise otherwise, and
  *   the write this grid performs would land on another movement or nowhere.
  * - the exercise's [ProgressionKind] is not [ProgressionKind.NONE].
+ * - the plan does not already raise the next set in that same dimension
+ *   ([planRaisesNext]). The owner's words after the 2026-12-11 ascending
+ *   clean-pull session (95 / 115 / 135 / 155 / 175 lb, every set rated "much
+ *   more"): *"Perhaps don't add cards to increase weight when there's already
+ *   a programmed increase."* On a ladder the step IS the plan's answer to
+ *   "had more in you", so asking again offers to stack a second increase on
+ *   top of the one the lifter is about to take.
  *
  * ## The steps are authored per unit and never converted
  *
@@ -222,7 +229,8 @@ object NextSetNudgePolicy {
      * finished. [warmup] is [WarmupMarkPolicy.effective] of the plan's
      * declaration and the lifter's own mark, never the declaration alone.
      * [setsLeftInExercise] is [setsLeftInExercise]'s answer. [progression] is
-     * [ProgressionKind.ofPlan] of the exercise's declaration.
+     * [ProgressionKind.ofPlan] of the exercise's declaration. [planRaisesNext]
+     * is [planRaisesNext]'s answer for the finished slot and the one after it.
      */
     fun options(
         tier: HeadroomTier?,
@@ -231,6 +239,7 @@ object NextSetNudgePolicy {
         setsLeftInExercise: Int,
         progression: ProgressionKind,
         unit: WeightUnit,
+        planRaisesNext: Boolean,
     ): List<NextSetNudge> {
         // Two statements rather than one four-term condition, each carrying the
         // pair that belongs together: first whether the lifter claimed more was
@@ -238,6 +247,7 @@ object NextSetNudgePolicy {
         // anything of theirs to raise it on.
         if (tier == null || failed) return emptyList()
         if (warmup || setsLeftInExercise <= 0) return emptyList()
+        if (planRaisesNext) return emptyList()
         return when (progression) {
             ProgressionKind.NONE -> emptyList()
             ProgressionKind.WEIGHT ->
@@ -252,6 +262,48 @@ object NextSetNudgePolicy {
                 TIME_STEPS_S.map { NextSetNudge(ProgressionKind.TIME, it.toDouble(), "+$it s") }
         }
     }
+
+    /**
+     * Whether the PLAN already steps the next set up in the dimension
+     * [progression] names: load for [ProgressionKind.WEIGHT], the count for
+     * [ProgressionKind.REPS], the hold for [ProgressionKind.TIME].
+     *
+     * Compares the two slots' FROZEN declarations -- `plannedLoadKg`,
+     * `plannedReps`, `plannedDurationS` -- never the live values. A lifter's
+     * own edit to either set is a statement about that set, not the plan's
+     * step, and reading it here would let a correction made earlier in the
+     * rest switch the grid off or on.
+     *
+     * False wherever either side declared nothing: an appended set (#177) is
+     * prescribed by nothing, so there is no programmed step to defer to and the
+     * grid behaves as it did before this rule. A flat or descending block is
+     * also false, so a 5x5 at one load or a 10 / 8 / 6 rep scheme is offered
+     * the grid exactly as before.
+     *
+     * Only the progression's own dimension is read. A block that holds load
+     * and steps reps up still offers load tiles on a WEIGHT exercise: the plan
+     * raised something, but not the thing these tiles would add to.
+     */
+    fun planRaisesNext(progression: ProgressionKind, finished: PlannedTargets, next: PlannedTargets): Boolean =
+        when (progression) {
+            ProgressionKind.WEIGHT -> raises(finished.loadKg, next.loadKg)
+            ProgressionKind.REPS -> raises(finished.reps?.toDouble(), next.reps?.toDouble())
+            ProgressionKind.TIME -> raises(finished.durationS?.toDouble(), next.durationS?.toDouble())
+            ProgressionKind.NONE -> false
+        }
+
+    /**
+     * Strictly more, past a tolerance far below any plate. Two slots written
+     * with the same figure convert to the same kilograms bit for bit, but the
+     * tolerance keeps a flat block flat should either side ever be rounded on
+     * its way in.
+     */
+    private fun raises(finished: Double?, next: Double?): Boolean {
+        if (finished == null || next == null) return false
+        return next - finished > RAISE_TOLERANCE
+    }
+
+    private const val RAISE_TOLERANCE = 1e-6
 
     /**
      * Which of [options]' tiles the rung suggests first, or null when the grid
@@ -368,3 +420,10 @@ object NextSetNudgePolicy {
         return current + Math.round(nudge.amount).toInt()
     }
 }
+
+/**
+ * The three figures a plan can declare for one set, as frozen at flatten time:
+ * the inputs [NextSetNudgePolicy.planRaisesNext] compares. Null where the plan
+ * declared nothing, including on an appended set.
+ */
+data class PlannedTargets(val loadKg: Double?, val reps: Int?, val durationS: Int?)

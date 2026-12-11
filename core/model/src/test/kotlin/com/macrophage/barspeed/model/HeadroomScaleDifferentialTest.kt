@@ -230,6 +230,7 @@ class HeadroomScaleDifferentialTest {
         setsLeftInExercise = 3,
         progression = progression,
         unit = unit,
+        planRaisesNext = false,
     )
 
     private fun suggested(tier: HeadroomTier, progression: ProgressionKind, unit: WeightUnit = WeightUnit.LB) =
