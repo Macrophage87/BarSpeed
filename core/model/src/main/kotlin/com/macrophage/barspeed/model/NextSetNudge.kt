@@ -287,7 +287,7 @@ object NextSetNudgePolicy {
      * left set to its right set, so the grid still shows after each left set.
      * A tile tapped there lands on the right set that follows and, through
      * `SetLoadPolicy.standingStatedAddedKg`'s carry, on every later set of the
-     * block, so the left set it followed is the only one of the block left
+     * block; the sets up to and including the left set it followed stay
      * without it -- as before this rule.
      *
      * Only the progression's own dimension is read. A block that holds load

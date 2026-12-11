@@ -126,7 +126,8 @@ import com.macrophage.barspeed.ui.components.SectionCaption
  * replaces `nextSlot` through `skippedState`, so on 135 / 135 / 155 skipping
  * set 2 makes this row vanish and on 135 / 155 / 135 it makes it appear.
  * Remove set, add set and the equipment-busy jump replace `nextSlot` too
- * (`nextSlot` is `queue[queueIndex + 1]`).
+ * when they change the set that runs next (`nextSlot` is
+ * `queue[queueIndex + 1]`).
  * `skippedState`, `removedState` and `jumpedToExerciseState` also change the
  * queue `setsLeftInExercise` is counted off. `SkipSetSection` is drawn below
  * this row and acts through a confirm dialog; whether the reflow lands under a
