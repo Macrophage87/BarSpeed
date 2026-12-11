@@ -37,7 +37,7 @@ import com.macrophage.barspeed.ui.components.SectionCaption
  *
  * Whether to draw at all, and what the tiles are, is
  * [NextSetNudgePolicy.options]'s answer, pinned by `NextSetNudgeOptionsTest`
- * on the CI path. This file projects [RecordState] onto that function's six
+ * on the CI path. This file projects [RecordState] onto that function's seven
  * inputs and draws the result. That split is the point: no test in this repo
  * can reach a composable, so a rule written inside one is a rule nothing can
  * measure.
