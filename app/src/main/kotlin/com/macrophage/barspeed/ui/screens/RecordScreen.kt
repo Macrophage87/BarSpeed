@@ -3872,7 +3872,8 @@ internal fun RestingStage(state: RecordState, viewModel: RecordViewModel) {
     // is the part worth reading twice. Five of them are written by rest-screen
     // controls (see [NextSetNudgeSection]'s KDoc for which), and since #236
     // the four named here are drawn BELOW it; the fifth, the plan-raise
-    // input, moves when SKIP SET (also below) replaces the next slot. THREE -- the
+    // input, moves whenever a rest control replaces the next slot (skip,
+    // remove, add, or the equipment-busy jump). THREE -- the
     // warm-up toggle, the effort re-rating and the rep and duration
     // corrections -- are inside LastSetDetail and, since #237, one tap further
     // away behind its Correct button rather than inline under it. The FOURTH,
@@ -3886,7 +3887,7 @@ internal fun RestingStage(state: RecordState, viewModel: RecordViewModel) {
     // here; the bench never appended a set from a rest in which this row could
     // appear.
     //
-    // A FIFTH writer now sits ABOVE this row and the count above is no longer
+    // A FURTHER writer now sits ABOVE this row and the count above is no longer
     // the whole picture: RestEffortPromptSection, drawn a few lines up, reaches
     // lastSetRpe and lastSetFailed through the same ratedState. On a hold that
     // ran its clock that is what makes this row appear at all; on one broken

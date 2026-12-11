@@ -125,6 +125,8 @@ import com.macrophage.barspeed.ui.components.SectionCaption
  * compares the finished slot against `nextSlot`, and `skipUpcomingSet`
  * replaces `nextSlot` through `skippedState`, so on 135 / 135 / 155 skipping
  * set 2 makes this row vanish and on 135 / 155 / 135 it makes it appear.
+ * Remove set, add set and the equipment-busy jump replace `nextSlot` too
+ * (`nextSlot` is `queue[queueIndex + 1]`).
  * `skippedState`, `removedState` and `jumpedToExerciseState` also change the
  * queue `setsLeftInExercise` is counted off. `SkipSetSection` is drawn below
  * this row and acts through a confirm dialog; whether the reflow lands under a
@@ -165,7 +167,7 @@ internal fun NextSetNudgeSection(state: RecordState, viewModel: RecordViewModel)
     // the whole of what makes the paragraph above true. A `remember` reached
     // only on some compositions leaves no slot on the ones that return before
     // it, so `done` re-initialises to false the next time the row draws --
-    // and the four rest-screen controls named under ## Placement can each
+    // and the rest-screen controls named under ## Placement can each
     // empty `options` and refill it inside one rest. Below the returns, taking
     // +10, marking the set a warm-up and unmarking it would put the row back
     // with its answer forgotten, and a second tile would compound.

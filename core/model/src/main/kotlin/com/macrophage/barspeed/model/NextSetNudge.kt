@@ -284,8 +284,11 @@ object NextSetNudgePolicy {
      * bodyweight ladder whose first set declares no load (BW, then +10 kg,
      * then +20 kg) reads its first step as undeclared and still offers the
      * grid after set 1. A left/right ladder (L/R 20, L/R 25) is flat from each
-     * left set to its right set, so the grid still shows after a left set and
-     * its tile raises the right side only, as it did before this rule.
+     * left set to its right set, so the grid still shows after each left set.
+     * A tile tapped there lands on the right set that follows and, through
+     * `SetLoadPolicy.standingStatedAddedKg`'s carry, on every later set of the
+     * block, so the left set it followed is the only one of the block left
+     * without it -- as before this rule.
      *
      * Only the progression's own dimension is read. A block that holds load
      * and steps reps up still offers load tiles on a WEIGHT exercise: the plan
@@ -300,8 +303,9 @@ object NextSetNudgePolicy {
         }
 
     /**
-     * Strictly more by over 50 g. That is below the smallest real step a plan
-     * can declare (a single 0.25 lb microplate is about 113 g) and above the
+     * Strictly more by over 50 g. That is below any step a gym can load (a
+     * single 0.25 lb microplate is about 113 g; a plan declaring a smaller
+     * step reads as flat here) and above the
      * 3 g residue `SetLoadPolicy` documents between `load_kg: 40.82` and
      * `load_lb: 90`, so one bar written in two units stays flat. Reps and
      * seconds are whole numbers, so the tolerance changes nothing for them.
